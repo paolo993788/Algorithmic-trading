@@ -93,31 +93,39 @@ def check_bars(bars: pd.DataFrame) -> pd.DataFrame:
     prices = bars[["open", "high", "low", "close"]].to_numpy(dtype=float)
     if not np.isfinite(prices).all():
         raise ValueError("bar prices must be finite (drop or fill missing bars first)")
-    if (bars["low"] > bars[["open", "close"]].min(axis=1)).any() or (bars["high"] < bars[["open", "close"]].max(axis=1)).any():
+    o, h, l, c = prices.T
+    if (l > np.minimum(o, c)).any() or (h < np.maximum(o, c)).any():
         raise ValueError("each bar needs low <= min(open, close) and high >= max(open, close)")
     return bars
+
+
+def _dates_and_times(index) -> tuple[pd.DatetimeIndex, pd.TimedeltaIndex]:
+    """Calendar date and wall-clock time of day of each time stamp."""
+    wall = pd.DatetimeIndex(index).tz_localize(None)
+    dates = wall.normalize()
+    return dates, wall - dates
+
+
+def _time_of_day(text: str) -> pd.Timedelta:
+    stamp = pd.Timestamp(text)
+    return stamp - stamp.normalize()
 
 
 def session_ids(index: pd.DatetimeIndex, session_start: str | None = None) -> np.ndarray:
     """Integer session identifier of each bar: the calendar date for daily bars, or the trading date for intraday
     bars. Bars are stamped at their close (NinjaTrader's convention). With `session_start` (for example "18:00"
     for CME Globex), bars stamped after that time belong to the next calendar day's session."""
-    idx = pd.DatetimeIndex(index)
-    dates = idx.normalize()
+    dates, times = _dates_and_times(index)
     if session_start is not None:
-        start = pd.Timestamp(session_start).time()
-        after = np.array([t > start for t in idx.time])
-        dates = dates + pd.to_timedelta(after.astype(int), unit="D")
-    codes = pd.factorize(dates, sort=True)[0]
-    return codes.astype(np.int64)
+        dates = dates + pd.to_timedelta((times > _time_of_day(session_start)).astype(int), unit="D")
+    return pd.factorize(dates, sort=True)[0].astype(np.int64)
 
 
 def restrict_to_session(bars: pd.DataFrame, start: str = "09:30", end: str = "16:00") -> pd.DataFrame:
     """Keep the intraday bars whose closing stamp lies in (start, end]: the bars of a regular session such as
     NinjaTrader's "US Equities RTH" template for bars stamped at their close."""
-    t = np.array(bars.index.time)
-    keep = (t > pd.Timestamp(start).time()) & (t <= pd.Timestamp(end).time())
-    return bars.loc[keep]
+    times = _dates_and_times(bars.index)[1]
+    return bars.loc[(times > _time_of_day(start)) & (times <= _time_of_day(end))]
 
 
 def first_bar_of_session(session: np.ndarray) -> np.ndarray:
@@ -324,11 +332,12 @@ def opening_range_breakout_plan(bars: pd.DataFrame, inst: Instrument, session, r
     return plan
 
 
-def next_weekday(date: pd.Timestamp) -> pd.Timestamp:
-    d = pd.Timestamp(date).normalize() + pd.Timedelta(days=1)
-    while d.weekday() >= 5:
-        d += pd.Timedelta(days=1)
-    return d
+def next_weekday(dates, count: int = 1) -> pd.DatetimeIndex:
+    """The `count`-th weekday (Monday to Friday) after each date; the dates themselves when `count` is 0."""
+    days = pd.DatetimeIndex(dates).tz_localize(None).normalize()
+    if count == 0:
+        return days
+    return pd.DatetimeIndex(np.busday_offset(days.to_numpy().astype("datetime64[D]"), count, roll="backward"))
 
 
 def turn_of_month_plan(bars: pd.DataFrame, inst: Instrument, days_before=1, days_after=3, qty=1) -> pd.DataFrame:
@@ -341,24 +350,14 @@ def turn_of_month_plan(bars: pd.DataFrame, inst: Instrument, days_before=1, days
     """
     check_bars(bars)
     idx = pd.DatetimeIndex(bars.index)
-    n = len(idx)
-    enter = np.zeros(n, dtype=bool)
-    exit_ = np.zeros(n, dtype=bool)
-    months = idx.year * 12 + idx.month
-    bars_in_month = np.ones(n, dtype=int)
-    for t in range(1, n):
-        bars_in_month[t] = bars_in_month[t - 1] + 1 if months[t] == months[t - 1] else 1
-    for t in range(n):
-        d = idx[t]
-        ahead = d
-        for _ in range(days_before):
-            ahead = next_weekday(ahead)
-        if next_weekday(ahead).month != d.month and ahead.month == d.month:
-            enter[t] = True
-        if bars_in_month[t] == 1 and days_before > 0:
-            enter[t] = True  # missed entry (holiday at the month end): open the position at the next bar
-        if bars_in_month[t] == days_after:
-            exit_[t] = True
+    month = idx.year * 12 + idx.month
+    first = np.flatnonzero(first_bar_of_session(month))
+    bar_of_month = np.arange(len(idx)) - np.repeat(first, np.diff(np.append(first, len(idx)))) + 1
+    ahead = next_weekday(idx, days_before)
+    enter = (ahead.month == idx.month) & (next_weekday(ahead).month != idx.month)
+    if days_before > 0:
+        enter |= bar_of_month == 1       # missed entry (holiday at the month end): open the position at the next bar
+    exit_ = bar_of_month == days_after
     plan = empty_plan(bars.index)
     plan["long_type"] = np.where(enter & ~exit_, ORDER_TYPES["market"], 0).astype(np.int32)
     plan["long_qty"] = int(qty)

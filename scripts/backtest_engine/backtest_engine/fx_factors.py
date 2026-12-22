@@ -117,27 +117,20 @@ def value_signal(spot: pd.DataFrame, horizon=60, window=12) -> pd.DataFrame:
 def cross_sectional_weights(signal: pd.DataFrame, n=3, scheme="equal") -> pd.DataFrame:
     """Euro-neutral weights: long the n highest and short the n lowest signals (equal weights, 1/n a side),
     or weights proportional to the demeaned cross-sectional rank scaled to one unit long and one short."""
-    out = np.zeros(signal.shape)
     values = signal.to_numpy(dtype=float)
-    for t in range(values.shape[0]):
-        ok = np.flatnonzero(np.isfinite(values[t]))
-        if ok.size < 2 * n:
-            out[t] = np.nan
-            continue
-        s = values[t, ok]
-        if scheme == "equal":
-            order = np.argsort(s, kind="stable")
-            w = np.zeros(ok.size)
-            w[order[-n:]] = 1.0 / n
-            w[order[:n]] = -1.0 / n
-        elif scheme == "rank":
-            ranks = pd.Series(s).rank().to_numpy()
-            w = ranks - ranks.mean()
-            w = w / (np.abs(w).sum() / 2.0)
-        else:
-            raise ValueError("scheme must be 'equal' or 'rank'")
-        out[t, ok] = w
-    return pd.DataFrame(out, index=signal.index, columns=signal.columns)
+    known = np.isfinite(values)
+    values = np.where(known, values, np.nan)
+    count = known.sum(axis=1, keepdims=True)
+    if scheme == "equal":
+        position = np.argsort(np.argsort(values, axis=1, kind="stable"), axis=1)     # 0 = lowest; missing values last
+        w = (((position >= count - n) & (position < count)).astype(float) - (position < n)) / n
+    elif scheme == "rank":
+        ranks = pd.DataFrame(values).rank(axis=1).to_numpy()
+        w = np.where(known, ranks - (count + 1.0) / 2.0, 0.0)                        # deviations from the mean rank
+        w = w / np.maximum(np.abs(w).sum(axis=1, keepdims=True) / 2.0, 1e-300)
+    else:
+        raise ValueError("scheme must be 'equal' or 'rank'")
+    return pd.DataFrame(np.where(count < 2 * n, np.nan, w), index=signal.index, columns=signal.columns)
 
 
 def portfolio_returns(weights: pd.DataFrame, rx: pd.DataFrame, cost_bp=3.0) -> pd.DataFrame:
@@ -253,17 +246,13 @@ def volatility_scaled(returns: pd.DataFrame, window=36, target=0.10, max_leverag
 def strategy_grid(spot, rates, rx, cost_bp=3.0, ns=(2, 3, 4), schemes=("equal", "rank"),
                   momentum=((3, 0), (6, 0), (12, 0), (3, 1), (6, 1), (12, 1)), value_horizons=(36, 60)) -> pd.DataFrame:
     """Net monthly returns of every configuration tried (the grid behind the overfitting diagnostics)."""
-    currencies = list(rx.columns)
+    signals = {"carry": carry_signal(rates, rx.columns)}
+    signals.update({f"momentum {lookback}-{skip}": momentum_signal(rx, lookback, skip) for lookback, skip in momentum})
+    signals.update({f"value {h}m": value_signal(spot, h) for h in value_horizons})
     cols = {}
-    carry = carry_signal(rates, currencies)
     for n in ns:
         for scheme in schemes:
-            cols[f"carry n={n} {scheme}"] = portfolio_returns(cross_sectional_weights(carry, n, scheme), rx, cost_bp)["net"]
-            for lookback, skip in momentum:
-                sig = momentum_signal(rx, lookback, skip)
-                cols[f"momentum {lookback}-{skip} n={n} {scheme}"] = portfolio_returns(
-                    cross_sectional_weights(sig, n, scheme), rx, cost_bp)["net"]
-            for h in value_horizons:
-                cols[f"value {h}m n={n} {scheme}"] = portfolio_returns(
-                    cross_sectional_weights(value_signal(spot, h), n, scheme), rx, cost_bp)["net"]
+            for name, signal in signals.items():
+                weights = cross_sectional_weights(signal, n, scheme)
+                cols[f"{name} n={n} {scheme}"] = portfolio_returns(weights, rx, cost_bp)["net"]
     return pd.DataFrame(cols)

@@ -85,3 +85,26 @@ def test_rolling_var_uses_past_window_and_traffic_light():
     assert var.iloc[:250].isna().all()
     assert var.iloc[400] == pytest.approx(-np.quantile(r.iloc[150:400], 0.01), rel=1e-12)
     assert [pf.basel_traffic_light(k) for k in (0, 4, 5, 9, 10)] == ["green", "green", "yellow", "yellow", "red"]
+
+
+@pytest.mark.parametrize("window", [None, 1, 20])
+def test_drawdown_control_matches_its_definition(window):
+    r = pd.Series(np.random.default_rng(8).standard_t(4, 1500) * 0.012)
+    out = pf.drawdown_control(r, levels=((0.20, 0.25), (0.10, 0.5)), window=window)
+    wealth = np.r_[1.0, np.cumprod(1.0 + out["returns"].to_numpy())]
+    drawdown = 0.0
+    for t in range(r.size):
+        assert out["multiplier"].iloc[t] == (0.25 if drawdown >= 0.20 else 0.5 if drawdown >= 0.10 else 1.0)
+        first = 0 if window is None else max(0, t + 1 - window)
+        drawdown = 1.0 - wealth[t + 1] / wealth[first:t + 2].max()
+        assert out["drawdown"].iloc[t] == pytest.approx(drawdown, abs=1e-12)
+        drawdown = out["drawdown"].iloc[t]
+    assert out["multiplier"].nunique() >= 2              # the rule is active in every case
+
+
+def test_multi_day_var_uses_overlapping_compounded_returns():
+    r = np.random.default_rng(9).normal(0.0, 0.02, 400)
+    compounded = np.array([np.prod(1.0 + r[t:t + 5]) - 1.0 for t in range(396)])
+    res = pf.var_es(np.r_[r[:200], np.nan, r[200:]], level=0.95, horizon=5)          # a missing day is dropped
+    assert res["observations"] == 396
+    assert res["VaR historical"] == pytest.approx(-np.quantile(compounded, 0.05), rel=1e-12)

@@ -32,6 +32,30 @@ def test_cross_sectional_weights():
     assert r["a"] == r.max() and r["f"] == r.min()
 
 
+def test_cross_sectional_weights_with_ties_and_missing_values():
+    rng = np.random.default_rng(3)
+    values = np.round(rng.normal(size=(60, 7)), 1)
+    values[rng.random((60, 7)) < 0.2] = np.nan
+    signal = pd.DataFrame(values)
+    equal, rank = fx.cross_sectional_weights(signal, n=2), fx.cross_sectional_weights(signal, n=2, scheme="rank")
+    for row, w, v in zip(values, equal.to_numpy(), rank.to_numpy()):
+        ok = np.flatnonzero(~np.isnan(row))
+        if ok.size < 4:
+            assert np.isnan(w).all() and np.isnan(v).all()
+            continue
+        order = ok[np.argsort(row[ok], kind="stable")]                    # ties: the first column is the lower one
+        expected = np.zeros(7)
+        expected[order[:2]], expected[order[-2:]] = -0.5, 0.5
+        np.testing.assert_array_equal(w, expected)
+        ranks = np.array([np.mean(row[ok] < x) + 0.5 * np.mean(row[ok] == x) for x in row[ok]])     # ties share a rank
+        assert (v[np.isnan(row)] == 0.0).all() and np.abs(v).sum() == pytest.approx(2.0)
+        np.testing.assert_allclose(v[ok], 2.0 * (ranks - 0.5) / np.abs(ranks - 0.5).sum(), atol=1e-12)
+    assert np.isnan(equal.to_numpy()).any() and (rank.sum(axis=1).abs() < 1e-12).all()
+    assert (fx.cross_sectional_weights(pd.DataFrame(np.ones((1, 6))), scheme="rank") == 0.0).all().all()
+    with pytest.raises(ValueError):
+        fx.cross_sectional_weights(signal, scheme="value")
+
+
 def test_signals_use_only_past_information():
     rng = np.random.default_rng(1)
     idx = pd.date_range("2000-01-31", periods=120, freq="ME")

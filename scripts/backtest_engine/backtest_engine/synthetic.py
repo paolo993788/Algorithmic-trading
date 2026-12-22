@@ -7,6 +7,17 @@ import numpy as np
 import pandas as pd
 
 
+def _bars(first, path, tick_size, volume, index, source) -> pd.DataFrame:
+    """OHLCV bars from the log price at the open, `first` (bars), and after each step, `path` (bars x steps); prices are
+    rounded to the tick grid."""
+    prices = np.exp(np.column_stack([first, path]))
+    o, h, l, c = (np.floor(v / tick_size + 0.5 + 1e-9) * tick_size
+                  for v in (prices[:, 0], prices.max(axis=1), prices.min(axis=1), prices[:, -1]))
+    frame = pd.DataFrame({"open": o, "high": h, "low": l, "close": c, "volume": volume}, index=index)
+    frame.attrs["source"] = source
+    return frame
+
+
 def cointegrated_pair(n=6000, alpha=2.0, beta=0.95, half_life=15.0, sigma_x=1.2, sigma_s=1.0, start="2000-01-03", seed=17):
     """x: random walk around 60; y = alpha + beta x + s with s an AR(1) spread of the given half-life."""
     rng = np.random.default_rng(seed)
@@ -52,23 +63,19 @@ def daily_bars(n=6500, start="2000-01-03", seed=41, level=100.0, tick_size=0.01,
     daily_sd = annual_vol / np.sqrt(252.0)
     gap_sd = daily_sd * np.sqrt(gap_fraction)
     step_sd = daily_sd * np.sqrt((1.0 - gap_fraction) / steps_per_day)
-    log_p = np.log(level)
-    drift = 0.0
-    rows = np.empty((n, 4))
+    # Random numbers day by day (a uniform for the change of trend, a normal for the new trend if any, one for the gap
+    # and one per step), then the path in one pass.
+    drift, z = np.zeros(n), np.empty((n, 1 + steps_per_day))
+    current = 0.0
     for t in range(n):
         if rng.random() < 1.0 / 250.0:
-            drift = trend_sharpe * daily_sd / np.sqrt(252.0) * rng.standard_normal()  # daily drift of a trend with that Sharpe ratio
-        log_p += gap_sd * rng.standard_normal() + drift / steps_per_day
-        path = log_p + np.cumsum(step_sd * rng.standard_normal(steps_per_day) + drift / steps_per_day)
-        prices = np.exp(np.r_[log_p, path])
-        rows[t] = prices[0], prices.max(), prices.min(), prices[-1]
-        log_p = path[-1]
-    o, h, l, c = (np.sign(v) * np.floor(np.abs(v) / tick_size + 0.5 + 1e-9) * tick_size for v in rows.T)
-    h, l = np.maximum(h, np.maximum(o, c)), np.minimum(l, np.minimum(o, c))
-    frame = pd.DataFrame({"open": o, "high": h, "low": l, "close": c,
-                          "volume": np.round(np.exp(rng.normal(10.0, 0.4, n)))}, index=pd.bdate_range(start, periods=n))
-    frame.attrs["source"] = f"synthetic daily bars (seed {seed}), not market data"
-    return frame
+            current = trend_sharpe * daily_sd / np.sqrt(252.0) * rng.standard_normal()       # daily drift of the trend
+        drift[t] = current
+        rng.standard_normal(out=z[t])
+    moves = z * np.r_[gap_sd, np.full(steps_per_day, step_sd)] + drift[:, None] / steps_per_day
+    log_p = np.log(level) + np.cumsum(moves).reshape(n, -1)
+    return _bars(log_p[:, 0], log_p[:, 1:], tick_size, np.round(np.exp(rng.normal(10.0, 0.4, n))),
+                 pd.bdate_range(start, periods=n), f"synthetic daily bars (seed {seed}), not market data")
 
 
 def intraday_bars(n_days=750, start="2018-01-02", seed=43, level=4000.0, tick_size=0.25, annual_vol=0.18,
@@ -86,24 +93,13 @@ def intraday_bars(n_days=750, start="2018-01-02", seed=43, level=4000.0, tick_si
     steps = int(steps_per_bar)
     step_sd = annual_vol / np.sqrt(252.0 * bars_per_day * steps) * np.sqrt(0.8)
     gap_sd = annual_vol / np.sqrt(252.0) * np.sqrt(0.2)
-    days = pd.bdate_range(start, periods=n_days)
-    stamps, rows = [], []
-    log_p = np.log(level)
-    for day in days:
-        log_p += gap_sd * rng.standard_normal()
-        first_move = 0.0
-        for b in range(bars_per_day):
-            drift = opening_drift_persistence * first_move / (bars_per_day - 1) if b > 0 else 0.0
-            path = log_p + np.cumsum(step_sd * rng.standard_normal(steps) + drift / steps)
-            prices = np.exp(np.r_[log_p, path])
-            rows.append((prices[0], prices.max(), prices.min(), prices[-1]))
-            if b == 0:
-                first_move = path[-1] - log_p
-            log_p = path[-1]
-            stamps.append(day + (start_t - start_t.normalize()) + pd.Timedelta(minutes=bar_minutes * (b + 1)))
-    o, h, l, c = (np.sign(v) * np.floor(np.abs(v) / tick_size + 0.5 + 1e-9) * tick_size for v in np.array(rows).T)
-    h, l = np.maximum(h, np.maximum(o, c)), np.minimum(l, np.minimum(o, c))
-    frame = pd.DataFrame({"open": o, "high": h, "low": l, "close": c,
-                          "volume": np.round(np.exp(rng.normal(7.0, 0.5, len(rows))))}, index=pd.DatetimeIndex(stamps))
-    frame.attrs["source"] = f"synthetic {bar_minutes}-minute bars (seed {seed}), not market data"
-    return frame
+    z = rng.standard_normal((n_days, 1 + bars_per_day * steps))            # per day: the overnight gap, then the steps
+    moves = z * np.r_[gap_sd, np.full(bars_per_day * steps, step_sd)]
+    first_move = moves[:, 1:1 + steps].sum(axis=1, keepdims=True)
+    moves[:, 1 + steps:] += opening_drift_persistence * first_move / (max(bars_per_day - 1, 1) * steps)
+    log_p = np.log(level) + np.cumsum(moves).reshape(n_days, -1)
+    opens = log_p[:, :-1:steps].ravel()                                      # each bar opens at the previous close
+    ends = start_t - start_t.normalize() + pd.to_timedelta(bar_minutes * np.arange(1, bars_per_day + 1), unit="min")
+    stamps = np.add.outer(pd.bdate_range(start, periods=n_days).to_numpy(), ends.to_numpy()).ravel()
+    return _bars(opens, log_p[:, 1:].reshape(-1, steps), tick_size, np.round(np.exp(rng.normal(7.0, 0.5, opens.size))),
+                 pd.DatetimeIndex(stamps), f"synthetic {bar_minutes}-minute bars (seed {seed}), not market data")

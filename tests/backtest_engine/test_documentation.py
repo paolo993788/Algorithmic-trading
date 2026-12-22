@@ -69,15 +69,18 @@ def _opens_emphasis(text, i):
     return not right_flanking or punctuation[before]
 
 
-def test_formulas_survive_the_markdown_parser():
-    # GitHub parses the Markdown first: it drops a backslash before punctuation and reads * and _ as emphasis.
+def test_github_renders_the_formulas():
+    # GitHub parses the Markdown first: it drops a backslash before punctuation and reads * and _ as emphasis. It also
+    # leaves a formula as text when it opens after a hyphen, ends with ")" just before a ")" or contains a matrix.
     altered = []
     for path, text in _texts():
         if path.suffix != ".md":   # Jupyter protects the formulas of the notebooks
             continue
         text = re.sub(r"(?<!\$)`[^`\n]*`(?!\$)", "", text)
-        for formula in re.findall(r"\$\$.+?\$\$|(?<![\\\w$])\$(?=\S)[^$\n]+?(?<=\S)\$(?![\w$])", text, flags=re.S):
+        for match in re.finditer(r"\$\$.+?\$\$|(?<![\\\w$])\$(?=\S)[^$\n]+?(?<=\S)\$(?![\w$])", text, flags=re.S):
+            formula, before, after = match.group(), text[:match.start()][-1:], text[match.end():][:1]
             underscores = [i for i, c in enumerate(formula) if c == "_"]
-            if re.search(r"\\[^\w\s]|\*", formula) or any(_opens_emphasis(formula, i) for i in underscores):
+            if (re.search(r"\\[^\w\s]|\*|\\begin\b", formula) or any(_opens_emphasis(formula, i) for i in underscores)
+                    or before == "-" or (formula.endswith(")$") and after == ")")):
                 altered.append(f"{path.relative_to(ROOT)}: {formula[:100]}")
     assert not altered, altered

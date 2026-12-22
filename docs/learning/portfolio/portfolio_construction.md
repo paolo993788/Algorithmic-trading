@@ -175,9 +175,7 @@ The normalisation needs $\mathbf 1'\Sigma^{-1}\mu>0$. Otherwise $\Sigma^{-1}\mu$
 2. For a direction $u\ge0$ with $s'u>0$, write $f(u)=u'Cu/(s'u)^2=1/\text{Sharpe}(u)^2$ and consider $z=au$:
 $$\min_{a}\ a^2u'Cu+(a\thinspace s'u-1)^2=\frac{f(u)}{1+f(u)}.$$
 3. This is increasing in $f$. So minimising $\Vert L'z\Vert^2+(s'z-1)^2$ over $z\ge0$, with $C=LL'$ the Cholesky factorisation, gives exactly the direction that maximises the Sharpe ratio.
-4. That problem is non-negative least squares:
-$$\min_{z\ge0}\left\Vert\begin{pmatrix}L'\cr s'\end{pmatrix}z-\begin{pmatrix}0\cr1\end{pmatrix}\right\Vert^2.$$
-The Lawson-Hanson (1974) active-set algorithm solves it in finitely many steps (`scipy.optimize.nnls`).
+4. That problem is non-negative least squares. Its design matrix has the rows of $L'$ and the row $s'$; its target is zero, except for a one in the last row. The Lawson-Hanson (1974) active-set algorithm solves it in finitely many steps (`scipy.optimize.nnls`).
 5. Then $w\propto z/\sigma$.
 
 The same reduction gives long-only minimum variance ($\mu=\mathbf 1$) and long-only maximum diversification ($\mu=\sigma$): by section 4.3 they are maximum-Sharpe portfolios for those expected returns.
@@ -475,7 +473,7 @@ Moving the allocation layer to C++ would save a second or two on a task that run
 11. **How biased is the in-sample maximum Sharpe ratio?**
     $E[\hat\theta^2]\approx\theta^2+N/T$ (with $T$ in the units of the Sharpe ratio). With 11 assets and two years of data, the bias is 5.5 in annual squared Sharpe. Exactly, under the null, $E[\hat\theta^2]=(T-1)N/((T-N-2)T)$ (Hotelling).
 12. **Long-only maximum Sharpe is not a concave problem in $w$. How do you solve it exactly?**
-    Homogeneity: fix the numerator $\mu'y=1$ and minimise $y'\Sigma y$ over $y\ge0$, a convex quadratic programme. Or, as implemented, reduce it to NNLS on $\big(\begin{smallmatrix}L'\cr s'\end{smallmatrix}\big)z\approx\big(\begin{smallmatrix}0\cr1\end{smallmatrix}\big)$, whose solution direction maximises the Sharpe ratio exactly (section 4.2).
+    Homogeneity: fix the numerator $\mu'y=1$ and minimise $y'\Sigma y$ over $y\ge0$, a convex quadratic programme. Or, as implemented, reduce it to non-negative least squares, $\min_{z\ge0}\Vert L'z\Vert^2+(s'z-1)^2$: the direction of its solution maximises the Sharpe ratio exactly (section 4.2).
 13. **Prove that the risk-budgeting solution exists and is unique.**
     Spinu's objective $\frac12y'\Sigma y-\sum b_i\ln y_i$ is strictly convex on $y>0$ and coercive: it tends to infinity at the boundary and at infinity. So it has a unique minimiser, whose first-order conditions are the budget conditions after normalisation.
 14. **When does volatility targeting raise the Sharpe ratio?**

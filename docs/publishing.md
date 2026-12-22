@@ -19,7 +19,7 @@ This guide describes how changes are prepared, reviewed and published.
 
 - Justify the prose: wrap the text after the title in `<div align="justify">` and `</div>`, with a blank line after the opening tag and before the closing tag, so that the Markdown inside is still parsed. Notebooks keep plain Markdown, because Jupyter's style sheet sets the alignment of their paragraphs.
 - State the alignment of every table column (`:---`, `---:`), because cells would otherwise inherit the justification.
-- In the formulas of Markdown files, write named commands (`\thinspace`, `\lbrace`, `\Vert`, `\cr`, `\ast`) instead of an asterisk or of a backslash followed by a punctuation mark (`\,`, `\{`, `\|`): GitHub parses the Markdown first and would alter them. For the same reason a subscript after a bracket needs spaces around the underscore (`\text{ES} _ t`).
+- In the formulas of Markdown files, write named commands (`\thinspace`, `\lbrace`, `\Vert`, `\cr`, `\ast`) instead of an asterisk or of a backslash followed by a punctuation mark (`\,`, `\{`, `\|`): GitHub parses the Markdown first and would alter them. For the same reason a subscript after a bracket needs spaces around the underscore (`\text{ES} _ t`). Avoid formulas that open right after a hyphen or end with a bracket just before another one (`$f(x)$)`), and matrix environments: GitHub left them as plain text.
 - [`test_documentation.py`](../tests/backtest_engine/test_documentation.py) checks these rules, the relative links and the formulas of the notebooks.
 
 ## Pull requests

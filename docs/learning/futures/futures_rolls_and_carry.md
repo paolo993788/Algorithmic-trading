@@ -1,5 +1,7 @@
 # Futures, rolls and carry: from contract prices to tradable returns
 
+<div align="justify">
+
 Learning note for [`backtest_engine.futures`](../../../scripts/backtest_engine/backtest_engine/futures.py) and [`backtest_engine.schwartz_smith`](../../../scripts/backtest_engine/backtest_engine/schwartz_smith.py). It explains why a spot price is not a tradable return, how rolls, continuous series and carry are defined, and how the code is validated against a model whose answers are known in closed form.
 
 **Where this fits.** This is the first note of the systematic-trading track ([curriculum](../README.md)). Every later module (carry and trend strategies, portfolio construction, risk, execution) needs returns that a real position could have earned, and in commodities that means futures.
@@ -29,7 +31,7 @@ Your P&L is exactly the sum of the price changes of the contracts you actually h
 A fund is long 10 WTI crude-oil contracts (NYMEX CL, 1,000 barrels each) in the May contract, and plans to roll into June today.
 
 | | Yesterday | Today (roll day) | Tomorrow |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | May contract (CLK) | 59.40 | 60.00 | (not held) |
 | June contract (CLM) | 60.55 | 61.20 | 61.50 |
 | Contract held after the close | May | **June** (rolled at the close) | June |
@@ -38,8 +40,8 @@ A fund is long 10 WTI crude-oil contracts (NYMEX CL, 1,000 barrels each) in the 
 - **The roll itself costs nothing in P&L.** Selling 10 May at 60.00 and buying 10 June at 61.20 are both at market prices. It costs only transaction costs: 20 contracts traded, or 10 calendar spreads.
 - **P&L tomorrow:** $10 \times 1{,}000 \times (61.50 - 61.20) = 3{,}000$ USD, earned on June.
 - **The unadjusted "front-month" chart** goes 59.40, 61.20, 61.50. Its first change, +1.80, is the true move (+0.60) plus the **roll gap** (+1.20) that nobody earned. A backtest on that chart overstates today's return by 2 percentage points.
-- **Roll ratio:** $\rho = 61.20/60.00 = 1.02$. The realised **roll yield** of this roll is $-\ln 1.02 = -1.98\%$.
-- **Annualised carry** from the two nearest contracts, one month apart: $(\ln 60.00 - \ln 61.20)\times 12 = -23.8\%$ per year. If the spot price stayed at 60 for a year and the curve kept this shape, rolling monthly would lose about 21% ($1 - e^{-0.238}$).
+- **Roll ratio:** $\rho = 61.20/60.00 = 1.02$. The realised **roll yield** of this roll is $-\ln 1.02 = -0.0198$, that is −1.98%.
+- **Annualised carry** from the two nearest contracts, one month apart: $(\ln 60.00 - \ln 61.20)\times 12 = -0.238$, that is −23.8% per year. If the spot price stayed at 60 for a year and the curve kept this shape, rolling monthly would lose about 21% ($1 - e^{-0.238}$).
 
 **The same logic, in April 2020.** The May 2020 WTI contract (CLK2020) settled at **−37.63 USD** on 20 April 2020, one day before its last trade date, 21 April. The EIA Cushing spot series printed −36.98 the same day; it is used by this repository's spot-based backtests and is in the FRED cache.
 
@@ -50,7 +52,7 @@ A position that rolled out of May five business days before expiry had left on 1
 **Symbols:**
 
 | Symbol | Meaning |
-| --- | --- |
+| :--- | :--- |
 | $t$ | trading date; prices are settlements at the close of $t$ |
 | $c$ | a contract, identified by root and delivery month (`CLK2020`) |
 | $F^c_t$ | settlement price of contract $c$ at $t$ (currency per unit of the underlying) |
@@ -59,16 +61,16 @@ A position that rolled out of May five business days before expiry had left on 1
 | $c(t)$ | contract held **after** the close of $t$ (the roll schedule) |
 | $n_t$ | number of contracts held after the close of $t$ |
 | $s$ | a roll date: $c(s) \neq c(s-1)$ |
-| $\rho_s = F^{c(s)}_s / F^{c(s-1)}_s$ | roll ratio |
-| $g_s = F^{c(s)}_s - F^{c(s-1)}_s$ | roll gap |
-| $P_t = F^{c(t)}_t$ | unadjusted (spliced) continuous price |
+| $\rho_s = F^{c(s)} _ s / F^{c(s-1)} _ s$ | roll ratio |
+| $g_s = F^{c(s)} _ s - F^{c(s-1)} _ s$ | roll gap |
+| $P_t = F^{c(t)} _ t$ | unadjusted (spliced) continuous price |
 
 **Daily results** of the position held since the previous close:
 
-$$\Delta F_t = F^{c(t-1)}_t - F^{c(t-1)}_{t-1}, \qquad r_t = \frac{\Delta F_t}{F^{c(t-1)}_{t-1}}, \qquad \text{P\&L}_t = n_{t-1}\, M\, \Delta F_t - \text{costs}_t .$$
+$$\Delta F_t = F^{c(t-1)} _ t - F^{c(t-1)} _ {t-1}, \qquad r_t = \frac{\Delta F_t}{F^{c(t-1)} _ {t-1}}, \qquad \mathrm{PnL} _ t = n_{t-1}\thinspace M\thinspace \Delta F_t - \text{costs} _ t .$$
 
 - $r_t$ is undefined when the previous price is not positive (April 2020); the code returns NaN, while $\Delta F_t$ and the P&L stay well defined.
-- **Costs:** $\text{costs}_t = k \sum_c |n_{t,c} - n_{t-1,c}|$, with $k$ the cost per contract. A roll of $n$ contracts trades $2|n|$ contracts.
+- **Costs:** $\text{costs} _ t = k \sum_c |n_{t,c} - n_{t-1,c}|$, with $k$ the cost per contract. A roll of $n$ contracts trades $2|n|$ contracts.
 
 **Continuous series:**
 
@@ -78,7 +80,7 @@ where the sums and products run over roll dates after $t$. That is the "end anch
 
 **Carry** between the near-th and far-th nearby contracts, with delivery months $m_{near} < m_{far}$ counted in years:
 
-$$\text{carry}_t = \frac{\ln F^{near}_t - \ln F^{far}_t}{m_{far} - m_{near}} .$$
+$$\text{carry} _ t = \frac{\ln F^{near} _ t - \ln F^{far} _ t}{m_{far} - m_{near}} .$$
 
 Carry is positive in **backwardation** ($F^{near} > F^{far}$) and negative in **contango**.
 
@@ -102,13 +104,13 @@ Daily settlement also makes futures prices differ slightly from forward prices w
 
 **Difference adjustment.** Take a roll date $s$ with no other roll between $s-1$ and $s$:
 
-$$A_s - A_{s-1} = \Big(F^{new}_s + \sum_{u>s} g_u\Big) - \Big(F^{old}_{s-1} + g_s + \sum_{u>s} g_u\Big) = F^{new}_s - g_s - F^{old}_{s-1} = F^{old}_s - F^{old}_{s-1} = \Delta F_s .$$
+$$A_s - A_{s-1} = \Big(F^{new} _ s + \sum_{u>s} g_u\Big) - \Big(F^{old} _ {s-1} + g_s + \sum_{u>s} g_u\Big) = F^{new} _ s - g_s - F^{old} _ {s-1} = F^{old} _ s - F^{old} _ {s-1} = \Delta F_s .$$
 
 On days without a roll the adjustment terms are equal on both days and cancel. So **changes** of $A$ are exactly the P&L per unit of the contract held.
 
 **Ratio adjustment.** With products instead of sums:
 
-$$\frac{R_s}{R_{s-1}} = \frac{F^{new}_s \prod_{u>s}\rho_u}{F^{old}_{s-1}\rho_s \prod_{u>s}\rho_u} = \frac{F^{new}_s}{F^{old}_{s-1}}\cdot\frac{F^{old}_s}{F^{new}_s} = \frac{F^{old}_s}{F^{old}_{s-1}} = 1 + r_s .$$
+$$\frac{R_s}{R_{s-1}} = \frac{F^{new} _ s \prod_{u>s}\rho_u}{F^{old} _ {s-1}\rho_s \prod_{u>s}\rho_u} = \frac{F^{new} _ s}{F^{old} _ {s-1}}\cdot\frac{F^{old} _ s}{F^{new} _ s} = \frac{F^{old} _ s}{F^{old} _ {s-1}} = 1 + r_s .$$
 
 So **ratios** of $R$ are exactly the returns of the contract held. Neither identity depends on the anchor: moving the anchor multiplies $R$, or shifts $A$, by a constant within each segment boundary.
 
@@ -122,9 +124,9 @@ So **ratios** of $R$ are exactly the returns of the contract held. Neither ident
 
 ### 4.3 Decomposition into price move and roll yield
 
-Take logs of the ratio identity and use $P_s = F^{new}_s = \rho_s F^{old}_s$:
+Take logs of the ratio identity and use $P_s = F^{new} _ s = \rho_s F^{old} _ s$:
 
-$$\ln(1+r_t) = \ln\frac{F^{old}_t}{F^{old}_{t-1}} = \ln\frac{P_t}{P_{t-1}} - \ln\rho_t, \qquad \rho_t \equiv 1 \text{ when there is no roll}.$$
+$$\ln(1+r_t) = \ln\frac{F^{old} _ t}{F^{old} _ {t-1}} = \ln\frac{P_t}{P_{t-1}} - \ln\rho_t, \qquad \rho_t \equiv 1 \text{ when there is no roll}.$$
 
 Summed over a period, the log excess return equals the log change of the unadjusted series plus the **realised roll yield** $-\sum_s \ln\rho_s$. Roll yield is positive when the new contract is cheaper than the old one (backwardation).
 
@@ -134,7 +136,7 @@ This is an accounting identity (`return_decomposition`). It does *not* say that 
 
 For a storable commodity, no-arbitrage between buying now and storing, and buying forward, gives
 
-$$F(t,T) = S_t\, e^{(r + u - y)(T - t)},$$
+$$F(t,T) = S_t\thinspace e^{(r + u - y)(T - t)},$$
 
 where:
 
@@ -148,27 +150,27 @@ The curve is therefore in contango when $r + u > y$ and in backwardation when $y
 
 The model (Schwartz and Smith, 2000) writes the log spot price as $\ln S_t = \chi_t + \xi_t$. The two factors evolve under the physical measure $P$ as
 
-$$d\chi_t = -\kappa\chi_t\,dt + \sigma_\chi dW^\chi_t, \qquad d\xi_t = \mu_\xi\,dt + \sigma_\xi dW^\xi_t, \qquad dW^\chi dW^\xi = \rho\,dt .$$
+$$d\chi_t = -\kappa\chi_t\thinspace dt + \sigma_\chi dW^\chi_t, \qquad d\xi_t = \mu_\xi\thinspace dt + \sigma_\xi dW^\xi_t, \qquad dW^\chi dW^\xi = \rho\thinspace dt .$$
 
 - $\chi_t$ is a short-term deviation that mean-reverts to zero, for example after a refinery outage.
 - $\xi_t$ is the long-run equilibrium level, a random walk that moves with technology and depletion.
 
-**Futures prices.** The market prices each risk with a constant premium, $\lambda_\chi$ and $\lambda_\xi$. Under the pricing measure $Q$ the drifts become $-\kappa\chi_t - \lambda_\chi$ and $\mu^*_\xi = \mu_\xi - \lambda_\xi$. The futures price is the $Q$-expected spot at delivery. Under $Q$, $\ln S_T$ is Gaussian with
+**Futures prices.** The market prices each risk with a constant premium, $\lambda_\chi$ and $\lambda_\xi$. Under the pricing measure $Q$ the drifts become $-\kappa\chi_t - \lambda_\chi$ and $\mu^\ast_\xi = \mu_\xi - \lambda_\xi$. The futures price is the $Q$-expected spot at delivery. Under $Q$, $\ln S_T$ is Gaussian with
 
-- mean $m = e^{-\kappa\tau}\chi_t + \xi_t - \tfrac{\lambda_\chi}{\kappa}(1-e^{-\kappa\tau}) + \mu^*_\xi\tau$;
+- mean $m = e^{-\kappa\tau}\chi_t + \xi_t - \tfrac{\lambda_\chi}{\kappa}(1-e^{-\kappa\tau}) + \mu^\ast_\xi\tau$;
 - variance $v = \tfrac{\sigma_\chi^2}{2\kappa}(1-e^{-2\kappa\tau}) + \sigma_\xi^2\tau + \tfrac{2\rho\sigma_\chi\sigma_\xi}{\kappa}(1-e^{-\kappa\tau})$.
 
 So $F(t,T) = E_Q[S_T] = e^{m + v/2}$:
 
-$$\ln F(t,T) = e^{-\kappa\tau}\chi_t + \xi_t + A(\tau), \qquad A(\tau) = \mu^*_\xi\tau - \frac{\lambda_\chi}{\kappa}(1-e^{-\kappa\tau}) + \tfrac12 v(\tau).$$
+$$\ln F(t,T) = e^{-\kappa\tau}\chi_t + \xi_t + A(\tau), \qquad A(\tau) = \mu^\ast_\xi\tau - \frac{\lambda_\chi}{\kappa}(1-e^{-\kappa\tau}) + \tfrac12 v(\tau).$$
 
 `test_futures_price_is_the_risk_neutral_expectation_of_the_spot` simulates the $Q$ dynamics and recovers $F(0,T)$ within four Monte Carlo standard errors.
 
 **Returns.** Under $Q$ a futures price is a martingale, because entering the contract costs nothing:
 
-$$\frac{dF}{F} = e^{-\kappa\tau}\sigma_\chi\, dW^{\chi,Q} + \sigma_\xi\, dW^{\xi,Q}.$$
+$$\frac{dF}{F} = e^{-\kappa\tau}\sigma_\chi\thinspace dW^{\chi,Q} + \sigma_\xi\thinspace dW^{\xi,Q}.$$
 
-By Girsanov's theorem, $dW^{\chi,Q} = dW^\chi + (\lambda_\chi/\sigma_\chi)\,dt$ and $dW^{\xi,Q} = dW^\xi + (\lambda_\xi/\sigma_\xi)\,dt$. Substituting gives the drift under $P$:
+By Girsanov's theorem, $dW^{\chi,Q} = dW^\chi + (\lambda_\chi/\sigma_\chi)\thinspace dt$ and $dW^{\xi,Q} = dW^\xi + (\lambda_\xi/\sigma_\xi)\thinspace dt$. Substituting gives the drift under $P$:
 
 $$\mu_F(\tau) = E_P\Big[\frac{dF}{F}\Big]\Big/dt = e^{-\kappa\tau}\lambda_\chi + \lambda_\xi .$$
 
@@ -176,7 +178,7 @@ $$\mu_F(\tau) = E_P\Big[\frac{dF}{F}\Big]\Big/dt = e^{-\kappa\tau}\lambda_\chi +
 
 **Finite horizon.** Drift and volatility depend only on $\tau$, so over $[t, t+h]$ the futures price is lognormal with deterministic coefficients, and
 
-$$E_P\Big[\frac{F(t+h,T)}{F(t,T)}\Big] = \exp\Big(\int_t^{t+h}\mu_F(T-u)\,du\Big) = \exp\Big(\lambda_\xi h + \lambda_\chi\frac{e^{-\kappa(\tau-h)}(1-e^{-\kappa h})}{\kappa}\Big).$$
+$$E_P\Big[\frac{F(t+h,T)}{F(t,T)}\Big] = \exp\Big(\int_t^{t+h}\mu_F(T-u)\thinspace du\Big) = \exp\Big(\lambda_\xi h + \lambda_\chi\frac{e^{-\kappa(\tau-h)}(1-e^{-\kappa h})}{\kappa}\Big).$$
 
 `expected_gross_return` implements this formula. Two tests check it:
 
@@ -207,7 +209,7 @@ Short-term shocks $\chi$ die out before distant delivery dates, so near contract
 ## 6. Implementation mapped to code
 
 | Concept | Function | Notes |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | Contract specifications | `SPECS`, `ContractSpec` | Multiplier, tick and tick value, expiry rule (CME Group specifications) |
 | Exchange holidays, Good Friday | `us_exchange_holidays`, `easter_sunday`, `trading_days` | NYSE rules; `extra` for unscheduled closures |
 | Last trade date | `last_trade_date`, `expiry_calendar` | NumPy business-day arithmetic (`np.busday_offset`) |
@@ -335,7 +337,7 @@ Report both.
 ### Advanced
 
 11. **Derive the expected excess return of a futures contract in the Schwartz-Smith model.**
-    $F$ is a $Q$-martingale with $dF/F = e^{-\kappa\tau}\sigma_\chi dW^{\chi,Q} + \sigma_\xi dW^{\xi,Q}$. The change of measure $dW^{Q} = dW^{P} + (\lambda/\sigma)\,dt$ adds the drift $e^{-\kappa\tau}\lambda_\chi + \lambda_\xi$ under $P$. Over a finite horizon, integrate the drift: $E[F_{t+h}/F_t] = \exp(\lambda_\xi h + \lambda_\chi e^{-\kappa(\tau-h)}(1-e^{-\kappa h})/\kappa)$.
+    $F$ is a $Q$-martingale with $dF/F = e^{-\kappa\tau}\sigma_\chi dW^{\chi,Q} + \sigma_\xi dW^{\xi,Q}$. The change of measure $dW^{Q} = dW^{P} + (\lambda/\sigma)\thinspace dt$ adds the drift $e^{-\kappa\tau}\lambda_\chi + \lambda_\xi$ under $P$. Over a finite horizon, integrate the drift: $E[F_{t+h}/F_t] = \exp(\lambda_\xi h + \lambda_\chi e^{-\kappa(\tau-h)}(1-e^{-\kappa h})/\kappa)$.
 12. **How would you test whether carry predicts commodity futures returns?**
     - Build point-in-time carry from the curve at $t$ and returns from $t$ to $t+1$ on the contracts actually held, net of costs.
     - Use non-overlapping or HAC-adjusted inference, and cross-sectional portfolios, with Fama-MacBeth or time-series regressions.
@@ -438,3 +440,5 @@ If any answer is no, review Hull (futures pricing, chapters on forwards and futu
 - Schwartz, E. S. and Smith, J. E. (2000). Short-term variations and long-term dynamics in commodity prices. *Management Science*, 46(7), 893-911.
 - Szymanowska, M., de Roon, F., Nijman, T. and van den Goorbergh, R. (2014). An anatomy of commodity futures risk premia. *Journal of Finance*, 69(1), 453-482.
 - Working, H. (1949). The theory of price of storage. *American Economic Review*, 39(6), 1254-1262.
+
+</div>

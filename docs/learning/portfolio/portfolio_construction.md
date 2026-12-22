@@ -1,5 +1,7 @@
 # Portfolio construction under estimation error: covariance shrinkage, risk budgeting and walk-forward rebalancing
 
+<div align="justify">
+
 Learning note for:
 
 - [`backtest_engine.covariance`](../../../scripts/backtest_engine/backtest_engine/covariance.py): sample, EWMA and Ledoit-Wolf covariance;
@@ -55,7 +57,7 @@ There are three responses, and this note covers all three.
 Three assets:
 
 | Asset | Volatility | Expected excess return | Sharpe ratio |
-|---|---|---|---|
+|:---|:---|:---|:---|
 | A (equities) | 16% | 5% | 0.31 |
 | B (bonds) | 6% | 2% | 0.33 |
 | C (commodities) | 20% | 3% | 0.15 |
@@ -65,11 +67,11 @@ Correlations: A-B $-0.2$, A-C $0.3$, B-C $0$.
 The rules give these weights. The risk-contribution column gives each asset's share of portfolio volatility (Euler, section 4.5).
 
 | Rule | Weights A / B / C (%) | Volatility | Risk contributions A / B / C (%) | Diversification ratio | Sharpe |
-|---|---|---|---|---|---|
+|:---|:---|:---|:---|:---|:---|
 | 1/N | 33.3 / 33.3 / 33.3 | 9.69% | 39.4 / 2.0 / 58.7 | 1.44 | 0.34 |
-| Inverse vol | 22.4 / 59.7 / 17.9 | 6.41% | 34.4 / 25.0 / 40.6 | 1.68 | 0.45 |
+| Inverse vol | 22.4 / 59.7 / 17.9 | 6.41% | 34.4 / 25.0 / 40.6 | 1.68 | 0.44 |
 | ERC | 21.3 / 63.8 / 15.0 | 6.01% | 33.3 / 33.3 / 33.3 | 1.70 | 0.46 |
-| Minimum variance | 15.4 / 81.7 / 2.9 | 5.14% | 15.4 / 81.7 / 2.9 | 1.55 | 0.48 |
+| Minimum variance | 15.4 / 81.7 / 2.9 | 5.14% | 15.4 / 81.7 / 2.9 | 1.54 | 0.48 |
 | Maximum diversification | 21.5 / 67.0 / 11.5 | 5.70% | 35.3 / 41.2 / 23.5 | 1.71 | 0.48 |
 | Maximum Sharpe | 25.5 / 72.6 / 1.8 | 5.44% | 45.8 / 52.2 / 2.0 | 1.62 | 0.51 |
 
@@ -77,10 +79,10 @@ Things to notice (all computed with `backtest_engine.allocation`):
 
 - **1/N is not equal risk.** Commodities (C) are a third of the capital and 59% of the risk; bonds a third of the capital and 2% of the risk.
 - **ERC equalises the risk contributions exactly**, at 33.3% each.
-- **Minimum variance has risk contributions equal to its weights.** This is not a coincidence: at the unconstrained minimum, $\Sigma w$ is proportional to $\mathbf 1$ (section 4.1), so $w_i(\Sigma w)_i/\sigma_p \propto w_i$.
+- **Minimum variance has risk contributions equal to its weights.** This is not a coincidence: at the unconstrained minimum, $\Sigma w$ is proportional to $\mathbf 1$ (section 4.1), so $w_i(\Sigma w) _ i/\sigma_p \propto w_i$.
 - **Maximum diversification maximises the diversification ratio** $w'\sigma/\sigma_p$ (1.71) by construction.
 - **Maximum Sharpe is the best by construction (0.51)** if the means are right. It barely holds C, because C has the lowest Sharpe ratio.
-- **All the rules except 1/N are close in Sharpe ratio** (0.45-0.51) because bonds and equities have similar Sharpe ratios here. Their implicit assumptions (section 4.3) are nearly right in this example.
+- **All the rules except 1/N are close in Sharpe ratio** (0.44-0.51) because bonds and equities have similar Sharpe ratios here. Their implicit assumptions (section 4.3) are nearly right in this example.
 
 **Sensitivity to the means.**
 
@@ -106,10 +108,10 @@ A one-point error in a mean, far smaller than the standard error of any mean est
 **Allocation rules** (fully invested: $\mathbf 1'w=1$; long only unless stated):
 
 | Rule | Problem |
-|---|---|
+|:---|:---|
 | 1/N | $w_i=1/N$ |
 | Inverse volatility | $w_i\propto 1/\sigma_i$ |
-| Risk budgeting (ERC if $b_i=1/N$) | $w_i(\Sigma w)_i/\sigma_p=b_i\sigma_p$, $w\ge0$ |
+| Risk budgeting (ERC if $b_i=1/N$) | $w_i(\Sigma w) _ i/\sigma_p=b_i\sigma_p$, $w\ge0$ |
 | Minimum variance | $\min_w w'\Sigma w$ |
 | Maximum diversification | $\max_w w'\sigma/\sigma_p(w)$ |
 | Mean-variance | $\max_w \mu'w-\frac\gamma2 w'\Sigma w$ |
@@ -119,8 +121,8 @@ A one-point error in a mean, far smaller than the standard error of any mean est
 
 $$R(w)=\sum_i w_i\frac{\partial R}{\partial w_i},\qquad RC_i=w_i\frac{\partial R}{\partial w_i}.$$
 
-- **Volatility:** $RC_i=w_i(\Sigma w)_i/\sigma_p$.
-- **Expected shortfall at level $\alpha$:** $RC_i=-E[w_ir_i\mid w'r\le -\mathrm{VaR}_\alpha]$ (Tasche, 2000).
+- **Volatility:** $RC_i=w_i(\Sigma w) _ i/\sigma_p$.
+- **Expected shortfall at level $\alpha$:** $RC_i=-E[w_ir_i\mid w'r\le -\mathrm{VaR} _ \alpha]$ (Tasche, 2000).
 
 **Covariance shrinkage.** $\hat\Sigma=\delta F+(1-\delta)S$, with $F$ a structured target and $\delta\in[0,1]$. Two targets are implemented:
 
@@ -129,15 +131,15 @@ $$R(w)=\sum_i w_i\frac{\partial R}{\partial w_i},\qquad RC_i=w_i\frac{\partial R
 
 **Bayes-Stein means** (Jorion, 1986):
 
-$$\hat\mu_{BS}=(1-\phi)\hat\mu+\phi\,\mu_0\mathbf 1,\qquad \phi=\frac{N+2}{(N+2)+T(\hat\mu-\mu_0\mathbf 1)'S^{-1}(\hat\mu-\mu_0\mathbf 1)},$$
+$$\hat\mu_{BS}=(1-\phi)\hat\mu+\phi\thinspace\mu_0\mathbf 1,\qquad \phi=\frac{N+2}{(N+2)+T(\hat\mu-\mu_0\mathbf 1)'S^{-1}(\hat\mu-\mu_0\mathbf 1)},$$
 
 with $\mu_0$ the mean return of the minimum-variance portfolio.
 
 **Walk-forward backtest** (`rebalance.walk_forward_allocation`).
 
-- At each decision date $d$, the rule receives the last $L$ returns up to $d$ and returns targets $w^*_d$.
-- With a volatility target $\tau$, the targets are scaled by $\min(\tau/\hat\sigma_p(w^*_d),\,\ell_{\max})$, where $\hat\sigma_p$ is annualised and $\ell_{\max}$ is the leverage cap.
-- The trade executes at the close of $d+\text{lag}$. Its cost is $\sum_i c_i|w^*_i-w^{\text{drift}}_i|$.
+- At each decision date $d$, the rule receives the last $L$ returns up to $d$ and returns targets $w^\ast_d$.
+- With a volatility target $\tau$, the targets are scaled by $\min(\tau/\hat\sigma_p(w^\ast_d),\thinspace\ell_{\max})$, where $\hat\sigma_p$ is annualised and $\ell_{\max}$ is the leverage cap.
+- The trade executes at the close of $d+\text{lag}$. Its cost is $\sum_i c_i|w^\ast_i-w^{\text{drift}} _ i|$.
 - Between trades the weights drift:
 
 $$w_{i,t}=\frac{w_{i,t-1}(1+r_{i,t})}{1+w_{t-1}'r_t}.$$
@@ -154,8 +156,8 @@ $$w_{mv}=\frac{\Sigma^{-1}\mathbf 1}{\mathbf 1'\Sigma^{-1}\mathbf 1},\qquad \sig
 
 Two consequences:
 
-- **Equal marginal risks.** At the optimum, $(\Sigma w)_i=\sigma^2_{mv}$ for every asset: every held asset has the same marginal contribution to variance. So $RC_i=w_i\sigma^2_{mv}/\sigma_{mv}=w_i\sigma_{mv}$, which is the weight times the total, as in section 2.
-- **Long-only case.** With $w\ge0$ the problem is a quadratic programme. The Karush-Kuhn-Tucker conditions say that $(\Sigma w)_i$ equals a common value $\lambda/2$ where $w_i>0$, and is at least $\lambda/2$ where $w_i=0$: an excluded asset would add variance at the margin. `test_minimum_variance_closed_form_and_long_only_kkt` checks both conditions.
+- **Equal marginal risks.** At the optimum, $(\Sigma w) _ i=\sigma^2_{mv}$ for every asset: every held asset has the same marginal contribution to variance. So $RC_i=w_i\sigma^2_{mv}/\sigma_{mv}=w_i\sigma_{mv}$, which is the weight times the total, as in section 2.
+- **Long-only case.** With $w\ge0$ the problem is a quadratic programme. The Karush-Kuhn-Tucker conditions say that $(\Sigma w) _ i$ equals a common value $\lambda/2$ where $w_i>0$, and is at least $\lambda/2$ where $w_i=0$: an excluded asset would add variance at the margin. Section 4.2 solves the programme exactly, and `test_minimum_variance_closed_form_and_long_only_kkt` checks both conditions.
 
 ### 4.2 Maximum Sharpe (tangency) and why a levered investor holds it
 
@@ -171,68 +173,78 @@ The normalisation needs $\mathbf 1'\Sigma^{-1}\mu>0$. Otherwise $\Sigma^{-1}\mu$
 
 1. Substitute $z=Dy$ with $y\ge0$ unnormalised and $s=D^{-1}\mu$ (the Sharpe ratios). Then $\text{Sharpe}(y)=s'z/\sqrt{z'Cz}$.
 2. For a direction $u\ge0$ with $s'u>0$, write $f(u)=u'Cu/(s'u)^2=1/\text{Sharpe}(u)^2$ and consider $z=au$:
-$$\min_{a}\ a^2u'Cu+(a\,s'u-1)^2=\frac{f(u)}{1+f(u)}.$$
-3. This is increasing in $f$. So minimising $\|L'z\|^2+(s'z-1)^2$ over $z\ge0$, with $C=LL'$ the Cholesky factorisation, gives exactly the direction that maximises the Sharpe ratio.
+$$\min_{a}\ a^2u'Cu+(a\thinspace s'u-1)^2=\frac{f(u)}{1+f(u)}.$$
+3. This is increasing in $f$. So minimising $\Vert L'z\Vert^2+(s'z-1)^2$ over $z\ge0$, with $C=LL'$ the Cholesky factorisation, gives exactly the direction that maximises the Sharpe ratio.
 4. That problem is non-negative least squares:
-$$\min_{z\ge0}\left\|\begin{pmatrix}L'\\ s'\end{pmatrix}z-\begin{pmatrix}0\\1\end{pmatrix}\right\|^2.$$
+$$\min_{z\ge0}\left\Vert\begin{pmatrix}L'\cr s'\end{pmatrix}z-\begin{pmatrix}0\cr1\end{pmatrix}\right\Vert^2.$$
 The Lawson-Hanson (1974) active-set algorithm solves it in finitely many steps (`scipy.optimize.nnls`).
 5. Then $w\propto z/\sigma$.
 
-The first implementation used a general sequential quadratic programming solver (SLSQP). It failed on real two-year windows ("positive directional derivative in line search"). The reduction is exact and has no tolerance to tune.
+The same reduction gives long-only minimum variance ($\mu=\mathbf 1$) and long-only maximum diversification ($\mu=\sigma$): by section 4.3 they are maximum-Sharpe portfolios for those expected returns.
 
-The KKT test (`test_maximum_sharpe`) checks the solution directly. The derivative of the Sharpe ratio, $\partial S/\partial w_i=\big(\mu_i-S(\Sigma w)_i/\sigma_p\big)/\sigma_p$, must be zero for held assets and non-positive for excluded ones. The test also checks the result against 50,000 random long-only portfolios.
+**With a cap on the weights, or short positions within bounds,** the scale of $w$ matters, because the bounds apply to weights that sum to one. The solution is still a point of the mean-variance frontier. For a risk tolerance $x\ge0$, let $w(x)$ maximise $x\thinspace\mu'w-\tfrac12w'\Sigma w$ within the bounds, with mean $m(x)=\mu'w(x)$ and variance $v(x)=w(x)'\Sigma w(x)$. A dot marks a derivative in $x$.
+
+1. Along the frontier $x\dot m=\tfrac12\dot v$: otherwise a small move along it would raise the objective. So
+$$\frac{d}{dx}\ln\frac{m}{\sqrt v}=\frac{\dot m}{m}-\frac{\dot v}{2v}=\frac{\dot m\thinspace(v-xm)}{mv}.$$
+2. A higher tolerance never lowers the mean, so $\dot m\ge0$. The Sharpe ratio rises while $x\thinspace m(x)\lt v(x)$, falls when $x\thinspace m(x)>v(x)$, and is largest where the two are equal.
+3. While the same assets stay at their bounds, $w(x)=a+bx$ with $a'\Sigma b=0$ and $b'\Sigma b=\mu'b$. The condition becomes linear, $x\thinspace\mu'a=a'\Sigma a$, so Newton's method, kept within a bracket, needs only a few steps.
+4. Each $w(x)$ comes from an active-set method. Assets at a bound are held there, and the others move towards the best portfolio without bounds until one of them meets a bound and is held too. Then the asset that gains most from leaving its bound is released. The objective never falls, so the method ends after finitely many steps.
+
+**Why not a general optimiser?** The first implementation used sequential quadratic programming (SLSQP). For the maximum Sharpe ratio it failed on real two-year windows ("positive directional derivative in line search"); for minimum variance it missed the exact weights by up to 0.25 percentage points. The methods above have no tolerance to tune. On 47,165 random problems with two to six assets, half of them with short positions, they agree with the enumeration of all active sets to $2\times10^{-10}$ (`test_constrained_rules_match_the_enumeration_of_active_sets` repeats the comparison on a smaller sample).
+
+The KKT test (`test_maximum_sharpe`) checks the solution directly. The derivative of the Sharpe ratio, $\partial S/\partial w_i=\big(\mu_i-S(\Sigma w) _ i/\sigma_p\big)/\sigma_p$, must be zero for held assets and non-positive for excluded ones. The test also checks the result against 50,000 random long-only portfolios.
 
 ### 4.3 The implicit views of risk-based rules
 
 Each risk-based rule is the tangency portfolio for some implicit vector of expected returns. Substituting into $w\propto\Sigma^{-1}\mu$:
 
 | Rule | Tangency if | Proof |
-|---|---|---|
+|:---|:---|:---|
 | Minimum variance | $\mu=c\mathbf 1$ (equal expected returns) | $\Sigma^{-1}\mu=c\Sigma^{-1}\mathbf 1$ |
 | Maximum diversification | $\mu=c\sigma$ (equal Sharpe ratios) | the objective is the Sharpe ratio with $\mu=\sigma$ |
 | Inverse volatility | equal Sharpe ratios and constant correlation $\rho$ | $\Sigma^{-1}\mu=cD^{-1}C^{-1}\mathbf 1$, and $C^{-1}\mathbf 1=\mathbf 1/(1+(N-1)\rho)$ |
 | ERC | as inverse volatility | with constant correlation, ERC equals inverse volatility (Maillard, Roncalli and Teiletche, 2010) |
 | 1/N | equal Sharpe ratios, constant correlation and equal volatilities | |
 
-**Minimum variance assumes that low-volatility assets have the highest Sharpe ratios.** That is the "low-volatility anomaly" (Frazzini and Pedersen, 2014): it holds for stocks within a market, but it is not a law across asset classes. In the research note, minimum variance holds 2-year Treasuries at 10x leverage. It wins when bonds rally and loses 45% when they do not.
+**Minimum variance assumes that low-volatility assets have the highest Sharpe ratios.** That is the "low-volatility anomaly" (Frazzini and Pedersen, 2014): it holds for stocks within a market, but it is not a law across asset classes. In the research note, minimum variance holds 2-year Treasuries worth eight times the capital in the median month, and is at the leverage cap of ten in 38% of the months. It wins when bonds rally, and it lost 45% from January to October 2022.
 
 **ERC assumes equal Sharpe ratios.** Asness, Frazzini and Pedersen (2012) argue that leverage-averse investors bid up high-volatility assets, so that low-volatility assets do offer higher risk-adjusted returns. That argument justifies levering bonds, and it is also what makes risk parity vulnerable to a bond sell-off.
 
 ### 4.4 Risk budgeting: existence, uniqueness and the solver
 
-We want $w_i(\Sigma w)_i=b_i\,w'\Sigma w$ with $b_i>0$ and $\sum b_i=1$. Spinu (2013) observes that the strictly convex problem
+We want $w_i(\Sigma w) _ i=b_i\thinspace w'\Sigma w$ with $b_i>0$ and $\sum b_i=1$. Spinu (2013) observes that the strictly convex problem
 
 $$\min_{y>0}\ \tfrac12y'\Sigma y-\sum_ib_i\ln y_i$$
 
-has first-order condition $(\Sigma y)_i=b_i/y_i$, that is $y_i(\Sigma y)_i=b_i$. Summing over $i$ gives $y'\Sigma y=1$, so $y_i(\Sigma y)_i=b_i\,y'\Sigma y$: exactly the risk-budget condition. The weights are $w=y/\mathbf 1'y$.
+has first-order condition $(\Sigma y) _ i=b_i/y_i$, that is $y_i(\Sigma y) _ i=b_i$. Summing over $i$ gives $y'\Sigma y=1$, so $y_i(\Sigma y) _ i=b_i\thinspace y'\Sigma y$: exactly the risk-budget condition. The weights are $w=y/\mathbf 1'y$.
 
-- **Existence and uniqueness.** The objective is strictly convex (a positive definite quadratic minus a sum of logarithms) and tends to infinity at the boundary $y_i\to0$ and as $\|y\|\to\infty$. So a unique minimiser exists and it is interior (long only).
+- **Existence and uniqueness.** The objective is strictly convex (a positive definite quadratic minus a sum of logarithms) and tends to infinity at the boundary $y_i\to0$ and as $\Vert y\Vert\to\infty$. So a unique minimiser exists and it is interior (long only).
 - **Newton's method.** The gradient is $g=\Sigma y-b/y$ and the Hessian $H=\Sigma+\operatorname{diag}(b/y^2)$. Step $y\leftarrow y-tH^{-1}g$, with $t$ halved until $y$ stays positive and the objective falls enough (Armijo condition).
 - **Numerical lessons from the real data.**
-  1. **Scale.** For a daily covariance, the unknowns are of order $1/\sigma_i$ (hundreds), and round-off stalls the iteration near $10^{-10}$. Risk budgeting is scale-equivariant: if $z$ solves the problem for $C$, then $y=D^{-1}z$ solves it for $\Sigma=DCD$, because $y_i(\Sigma y)_i=z_i(Cz)_i$. The solver therefore works on the correlation matrix.
+  1. **Scale.** For a daily covariance, the unknowns are of order $1/\sigma_i$ (hundreds), and round-off stalls the iteration near $10^{-10}$. Risk budgeting is scale-equivariant: if $z$ solves the problem for $C$, then $y=D^{-1}z$ solves it for $\Sigma=DCD$, because $y_i(\Sigma y) _ i=z_i(Cz) _ i$. The solver therefore works on the correlation matrix.
   2. **Line search near the optimum.** The predicted decrease $g'H^{-1}g$ falls below what double precision resolves in the objective (about $10^{-16}$ of its size). The Armijo test then fails although the step is good. Once the squared Newton decrement is below $10^{-10}$, the solver takes pure Newton steps, which converge quadratically (Boyd and Vandenberghe, 2004, §9.5).
-  3. **Result.** 1,732 solves on the research note's windows (three window lengths, sample and shrunk covariances) converge to a spread of risk contributions below $10^{-12}$, in 0.6 s in total.
+  3. **Result.** 1,728 solves on the research note's windows (three window lengths, sample and shrunk covariances) converge to a spread of risk contributions below $10^{-12}$, in 0.25 s in total.
 
 ### 4.5 Euler's theorem and the risk contributions
 
 If $R(\lambda w)=\lambda R(w)$, differentiate with respect to $\lambda$ at $\lambda=1$: $\sum_iw_i\partial_iR(w)=R(w)$.
 
-- **Volatility.** $\partial_i\sigma_p=(\Sigma w)_i/\sigma_p$, so $RC_i=w_i(\Sigma w)_i/\sigma_p$. The contributions can be negative for a hedge (an asset negatively correlated with the rest of the portfolio).
+- **Volatility.** $\partial_i\sigma_p=(\Sigma w) _ i/\sigma_p$, so $RC_i=w_i(\Sigma w) _ i/\sigma_p$. The contributions can be negative for a hedge (an asset negatively correlated with the rest of the portfolio).
 - **Expected shortfall.** Write $L=-w'r$ for the loss. For continuous distributions,
-$$\mathrm{ES}_\alpha(w)=E[L\mid L\ge \mathrm{VaR}_\alpha],\qquad \partial_i\mathrm{ES}_\alpha=E[-r_i\mid L\ge\mathrm{VaR}_\alpha]$$
+$$\mathrm{ES} _ \alpha(w)=E[L\mid L\ge \mathrm{VaR} _ \alpha],\qquad \partial_i\mathrm{ES} _ \alpha=E[-r_i\mid L\ge\mathrm{VaR} _ \alpha]$$
 (Tasche, 2000). The derivative of the conditioning event contributes nothing, because at the VaR quantile the density term cancels.
-- **Estimation from scenarios.** Take the worst $k=\lceil(1-\alpha)n\rceil$ scenarios; the contributions are the averages of $-w_ir_i$ over them, and they sum to the ES exactly. For Gaussian returns the ES shares equal the volatility shares, because $E[r\mid w'r]$ is linear in $w'r$ with slope $\Sigma w/\sigma_p^2$. The test checks this, and $\mathrm{ES}_{97.5\%}=\sigma_p\varphi(1.96)/0.025\approx2.338\,\sigma_p$.
+- **Estimation from scenarios.** Take the worst $k=\lceil(1-\alpha)n\rceil$ scenarios; the contributions are the averages of $-w_ir_i$ over them, and they sum to the ES exactly. For Gaussian returns the ES shares equal the volatility shares, because $E[r\mid w'r]$ is linear in $w'r$ with slope $\Sigma w/\sigma_p^2$. The test checks this, and $\mathrm{ES} _ {0.975}=\sigma_p\varphi(1.96)/0.025\approx2.338\thinspace\sigma_p$.
 - **Realised decomposition.** In the research note the scenarios are the realised daily P&Ls of each asset, $w_{i,t-1}r_{i,t}$. They add up to the portfolio's gross return, so the realised ES splits exactly by asset class.
 
 ### 4.6 Ledoit-Wolf: the optimal shrinkage intensity
 
-Minimise the expected Frobenius loss $E\|\delta F+(1-\delta)S-\Sigma\|^2$ over $\delta$. It is a quadratic in $\delta$:
+Minimise the expected Frobenius loss $E\Vert\delta F+(1-\delta)S-\Sigma\Vert^2$ over $\delta$. It is a quadratic in $\delta$:
 
-$$\delta^*=\frac{E\|S-\Sigma\|^2-E\langle F-\Sigma,\,S-\Sigma\rangle}{E\|F-S\|^2}.$$
+$$\delta^\ast=\frac{E\Vert S-\Sigma\Vert^2-E\langle F-\Sigma,\thinspace S-\Sigma\rangle}{E\Vert F-S\Vert^2}.$$
 
 - **Numerator.** The first term is the total variance of the sample covariance, $\sum_{ij}\mathrm{Var}(\sqrt T s_{ij})/T=\pi/T$. The second is the covariance between the target and the sample, $\rho/T$. For the identity target it is negligible, because $F$ depends on $S$ only through $\operatorname{tr}(S)/N$, an average of $N$ variances whose error is small relative to that of $S$ itself.
-- **Denominator.** It is dominated by the misspecification of the target, $\gamma=\|F-\Sigma\|^2$, which does not shrink with $T$.
-- **Result.** $\delta^*\approx(\pi-\rho)/(\gamma T)$. Ledoit and Wolf estimate $\pi$, $\rho$ and $\gamma$ consistently from the data; the formulas are in the docstring of `covariance.py` and transcribed loop by loop in `test_constant_correlation_target_matches_the_paper_formulas`.
+- **Denominator.** It is dominated by the misspecification of the target, $\gamma=\Vert F-\Sigma\Vert^2$, which does not shrink with $T$.
+- **Result.** $\delta^\ast\approx(\pi-\rho)/(\gamma T)$. Ledoit and Wolf estimate $\pi$, $\rho$ and $\gamma$ consistently from the data; the formulas are in the docstring of `covariance.py` and transcribed loop by loop in `test_constant_correlation_target_matches_the_paper_formulas`.
 
 Interpretation:
 
@@ -242,14 +254,14 @@ Interpretation:
 
 ### 4.7 Why shrinking means works: James-Stein
 
-For $N\ge3$ independent normal means observed with unit variance, $X\sim N(\theta,I)$, the estimator $\big(1-(N-2)/\|X\|^2\big)X$ has lower total mean squared error than $X$ itself, for **every** $\theta$ (James and Stein, 1961). The sample mean is inadmissible.
+For $N\ge3$ independent normal means observed with unit variance, $X\sim N(\theta,I)$, the estimator $\big(1-(N-2)/\Vert X\Vert^2\big)X$ has lower total mean squared error than $X$ itself, for **every** $\theta$ (James and Stein, 1961). The sample mean is inadmissible.
 
-The intuition: $E\|X\|^2=\|\theta\|^2+N$. The observations are on average too far from the origin, and pulling them back reduces the error more than the bias it adds.
+The intuition: $E\Vert X\Vert^2=\Vert\theta\Vert^2+N$. The observations are on average too far from the origin, and pulling them back reduces the error more than the bias it adds.
 
 Jorion (1986) applies this to portfolio means. He shrinks towards the minimum-variance portfolio's mean (the grand mean that is least affected by noise), with the intensity $\phi$ of section 3.
 
 - $\phi$ is large when the dispersion of the sample means is small relative to what noise alone would produce, $N/T$ in the metric $S^{-1}$.
-- With 11 assets and 504 days, $T(\hat\mu-\mu_0\mathbf 1)'S^{-1}(\hat\mu-\mu_0\mathbf 1)$ is typically of order $N$. On the research note's windows, $\phi$ has a median of 0.59 and ranges from 0.35 to 0.85: more than half of the dispersion of the sample means is treated as noise.
+- With 11 assets and 504 days, $T(\hat\mu-\mu_0\mathbf 1)'S^{-1}(\hat\mu-\mu_0\mathbf 1)$ is typically of order $N$. On the research note's windows, $\phi$ has a median of 0.59 and ranges from 0.35 to 0.83: more than half of the dispersion of the sample means is treated as noise.
 
 ### 4.8 How noisy is the sample tangency portfolio?
 
@@ -284,13 +296,13 @@ If high predicted volatility is not followed by proportionally higher returns (M
 
 Let $\bar g$ and $\bar c$ be the mean daily gross return and mean daily cost of a rule. With costs scaled by $k$, the mean net return is $\bar g-k\bar c$. The rule's net mean equals the benchmark's when
 
-$$k^*=\frac{\bar g_s-\bar g_b}{\bar c_s-\bar c_b}.$$
+$$k^\ast=\frac{\bar g_s-\bar g_b}{\bar c_s-\bar c_b}.$$
 
-- $k^*>1$: the advantage survives the assumed costs.
-- $k^*<0$: the rule is behind before costs, so cheaper trading cannot help.
+- $k^\ast>1$: the advantage survives the assumed costs.
+- $k^\ast<0$: the rule is behind before costs, so cheaper trading cannot help.
 - Undefined if the rule trades less than the benchmark.
 
-$k^*$ is a first-order statement about means. The Sharpe ratio also depends on the volatility of costs, which is negligible here. The research note reports the net Sharpe ratio at $k=0,1,5,20$ as well.
+$k^\ast$ is a first-order statement about means. The Sharpe ratio also depends on the volatility of costs, which is negligible here. The research note reports the net Sharpe ratio at $k=0,1,5,20$ as well.
 
 ---
 
@@ -308,15 +320,15 @@ $k^*$ is a first-order statement about means. The Sharpe ratio also depends on t
 ## 6. Implementation mapped to code
 
 | Concept | Code | Notes |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | Sample and EWMA covariance | `covariance.sample_covariance`, `ewma_covariance` | EWMA with half-life, weights sum to one |
 | Ledoit-Wolf shrinkage | `covariance.ledoit_wolf(x, target)` | returns `(cov, delta)`; identity equals scikit-learn |
 | 1/N, inverse vol | `allocation.equal_weight`, `inverse_volatility` | |
 | Risk budgeting and ERC | `allocation.risk_budget(cov, budgets)` | Spinu's problem on the correlation matrix, damped then pure Newton |
-| Minimum variance | `allocation.minimum_variance(cov, long_only, max_weight)` | closed form, or SLSQP when bounds bind |
-| Maximum diversification | `allocation.maximum_diversification` | min-var on the correlation matrix, rescaled by $1/\sigma$ |
-| Mean-variance | `allocation.mean_variance(mu, cov, gamma, ...)` | closed form with the budget multiplier, or SLSQP |
-| Maximum Sharpe | `allocation.maximum_sharpe(mu, cov, ...)` | closed form; long only by exact NNLS; cash if no $\mu_i>0$ |
+| Minimum variance | `allocation.minimum_variance(cov, long_only, max_weight)` | closed form; exact NNLS (long only) or active-set search along the frontier when bounds bind |
+| Maximum diversification | `allocation.maximum_diversification` | the same problem with $\sigma$ in place of $\mathbf 1$ |
+| Mean-variance | `allocation.mean_variance(mu, cov, gamma, ...)` | closed form with the budget multiplier; active-set method when bounds bind |
+| Maximum Sharpe | `allocation.maximum_sharpe(mu, cov, ...)` | the same problem with $\mu$ in place of $\mathbf 1$; cash if no $\mu_i>0$ |
 | Bayes-Stein means | `allocation.bayes_stein_means(x, cov)` | returns `(means, phi)` |
 | Euler contributions | `allocation.risk_contributions`, `expected_shortfall_contributions` | exact sums |
 | Diversification ratio | `allocation.diversification_ratio` | |
@@ -332,6 +344,8 @@ Tests (`python -m pytest tests/backtest_engine -k "allocation or covariance or r
   - ERC: equal contributions, budgets, special cases, a daily-scale covariance, and the ordering of volatilities;
   - maximum diversification against the other rules;
   - maximum Sharpe: closed form, scale invariance, KKT, random portfolios, weight caps, cash;
+  - all constrained rules against the enumeration of the active sets;
+  - mean-variance: optimality conditions with up to 40 assets;
   - mean-variance and Bayes-Stein limits;
   - Euler sums and the Gaussian ES.
 - `test_covariance.py`:
@@ -343,6 +357,7 @@ Tests (`python -m pytest tests/backtest_engine -k "allocation or covariance or r
 - `test_rebalance.py`:
   - timing, lag and windows, including the incomplete last month;
   - drift, turnover and per-asset costs;
+  - equality with a day-by-day recursion, also when decisions overlap;
   - identical assets never trade again;
   - no look-ahead under a future shock;
   - exact ex-ante volatility, the leverage cap and the break-even multiple.
@@ -351,16 +366,22 @@ Tests (`python -m pytest tests/backtest_engine -k "allocation or covariance or r
 
 ## 7. Python or C++?
 
-**Measured.** The research notebook runs 96 walk-forward backtests: 8 rules, 12 settings, about 270 rebalances each. That takes 34 seconds, in Python.
+**Measured.** The research notebook runs 96 walk-forward backtests: 8 rules in 12 settings, with 90 to 300 decisions each. That takes 3 seconds, in Python.
 
-The time goes to the solvers:
+Between two trades the weights follow from cumulated returns, so the backtest moves from trade to trade instead of from day to day. With equal weights it takes about 10 ms for 26 years of 11 assets. The rest is estimation and optimisation (mean over the 12 settings, one BLAS thread):
 
-- minimum variance with the long-only bound binding uses SLSQP, about 1.5 s per backtest;
-- everything else takes 0.1-0.4 s per backtest;
-- 1,732 ERC solves take 0.6 s;
-- the bootstrap tests reuse the C++ engine of step 2 and take about 1 s.
+| Rule | ms per backtest |
+| :--- | ---: |
+| 1/N | 10 |
+| Inverse volatility | 17 |
+| Maximum Sharpe | 30 |
+| Minimum variance, Ledoit-Wolf | 40 |
+| Maximum diversification, Ledoit-Wolf | 40 |
+| ERC, Ledoit-Wolf | 58 |
 
-Moving the allocation layer to C++ would save seconds on a task that runs once. It would also cost the use of well-tested solvers (LAPACK through NumPy, Lawson-Hanson NNLS, SLSQP). C++ becomes worthwhile for:
+The solvers alone take 0.14 ms per ERC portfolio and 0.06 ms per minimum-variance or maximum-diversification portfolio. The bootstrap tests reuse the C++ engine of step 2 and take 0.3 s.
+
+Moving the allocation layer to C++ would save a second or two on a task that runs once. It would also cost the use of well-tested solvers (LAPACK through NumPy, Lawson-Hanson NNLS). C++ becomes worthwhile for:
 
 - thousands of assets (covariance of size $10^6$, where the $O(N^3)$ solves and the memory layout matter);
 - intraday rebalancing;
@@ -371,10 +392,10 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 ## 8. Statistical interpretation
 
 - **Differences in Sharpe ratios are hard to detect.**
-  - At equal volatility, the mean difference between two rules is about $\sigma(\text{SR}_1-\text{SR}_2)$. Its standard error depends on the volatility of the difference, which is small when the rules hold similar portfolios.
-  - Maximum diversification minus 1/N has a Sharpe ratio of 0.43 over 22 years: $t\approx0.43\sqrt{22}\approx2.0$, and the bootstrap gives 2.19. That is significant alone, but not after the seven comparisons (SPA $p=0.06$).
-- **The number of configurations matters even when they are correlated.** The 84 rule-settings of the notebook amount to about 8 independent trials (step 2, section 4.5). The best configuration's naive $p=0.01$ becomes an SPA $p=0.15$.
-- **Episode dependence** tells you whether an edge is broad or concentrated. Removing the 20 best days of the difference (0.4% of the sample) cuts its Sharpe ratio from 0.43 to 0.16.
+  - At equal volatility, the mean difference between two rules is about $\sigma(\text{SR} _ 1-\text{SR} _ 2)$. Its standard error depends on the volatility of the difference, which is small when the rules hold similar portfolios.
+  - Maximum diversification minus 1/N has a Sharpe ratio of 0.44 over 22 years: $t\approx0.44\sqrt{22}\approx2.1$, and the bootstrap gives 2.2. That is significant alone, but not after the seven comparisons (SPA $p=0.053$).
+- **The number of configurations matters even when they are correlated.** The 84 rule-settings of the notebook amount to about 8 independent trials (step 2, section 4.5). The best configuration's naive $p=0.01$ becomes an SPA $p=0.14$.
+- **Episode dependence** tells you whether an edge is broad or concentrated. Removing the 20 best days of the difference (0.4% of the sample) cuts its Sharpe ratio from 0.44 to 0.16.
 - **Covariance estimation error is small with daily data**, and mean estimation error is enormous (section 4.8). That asymmetry is the statistical case for risk-based rules.
 - **Walk-forward is out of sample for the data, not for the researcher.** The rules were chosen knowing the literature, and 2008 and 2022 are known episodes.
 
@@ -382,11 +403,11 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 
 ## 9. Finance interpretation
 
-- **Risk parity is a leveraged bond position with an equity and currency overlay.** In the research note, ERC puts 27% of its risk in three Treasury maturities and holds 1-4.5 times capital in them. Industry risk-parity funds (bonds, equities, commodities, inflation-linked bonds) have the same structure, and they suffered large losses in 2022, when bonds and equities fell together.
+- **Risk parity is a leveraged bond position with an equity and currency overlay.** In the research note, ERC puts 27% of its risk in three Treasury maturities and holds between 0.7 and 4.4 times the capital in them. Industry risk-parity funds (bonds, equities, commodities, inflation-linked bonds) have the same structure, and they suffered large losses in 2022, when bonds and equities fell together.
 - **Equal weights by asset are arbitrary.** 1/N on this universe is 55% currency risk, because six of eleven assets are currencies. The unit of diversification should be the risk source: rates, equity, currency, commodity. That is a reason for risk budgeting by asset class ($b_i$ per class, not per asset).
-- **Minimum variance is a bet on the low-volatility anomaly**, here across asset classes. It holds the lowest-volatility asset at the leverage cap, and it earns that asset's Sharpe ratio with its tail risk levered tenfold.
+- **Minimum variance is a bet on the low-volatility anomaly**, here across asset classes. It holds the lowest-volatility asset with a leverage of about eight, and up to the cap of ten. It earns that asset's Sharpe ratio, with its tail risk levered as much.
 - **Maximum diversification** assumes equal Sharpe ratios but uses correlations. In this sample it put more risk in equities than ERC did, which paid in the 2009-2019 bull market.
-- **Maximum Sharpe with sample means** is partly a trend-following rule. A two-year trailing mean is a slow momentum signal, and the long-only rule holds cash when every trailing mean is negative (mid-2022 to 2024).
+- **Maximum Sharpe with sample means** is partly a trend-following rule. A two-year trailing mean is a slow momentum signal, and the long-only rule holds cash when every trailing mean is negative (at 11 month-ends between November 2022 and October 2023).
 - **Costs are not the constraint** for monthly rebalancing of liquid futures (1-8.5 bp a year at the assumed costs). They become one for daily rebalancing, less liquid instruments, or large size (step 4).
 
 ---
@@ -424,7 +445,7 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 1. **Write the minimum-variance portfolio with a budget constraint.**
    $w=\Sigma^{-1}\mathbf 1/(\mathbf 1'\Sigma^{-1}\mathbf 1)$, from the Lagrangian of $w'\Sigma w$ with $\mathbf 1'w=1$.
 2. **What is risk parity?**
-   Weights such that every asset contributes the same share of portfolio volatility, $w_i(\Sigma w)_i=\sigma_p^2/N$. With two assets, or with equal correlations, it is inverse volatility.
+   Weights such that every asset contributes the same share of portfolio volatility, $w_i(\Sigma w) _ i=\sigma_p^2/N$. With two assets, or with equal correlations, it is inverse volatility.
 3. **Why does 1/N perform well out of sample?**
    It has no estimation error. Optimised rules must gain more from using the data than they lose from estimating it, which takes very long samples when means are involved (DeMiguel, Garlappi and Uppal: about 3,000 months for 25 assets).
 4. **What is the Euler decomposition, and why do the contributions sum to the total?**
@@ -435,7 +456,7 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 ### Intermediate
 
 6. **Show that maximum diversification is the tangency portfolio when all Sharpe ratios are equal.**
-   With $\mu=c\sigma$, the Sharpe ratio is $c\,w'\sigma/\sigma_p$, which is $c$ times the diversification ratio.
+   With $\mu=c\sigma$, the Sharpe ratio is $c\thinspace w'\sigma/\sigma_p$, which is $c$ times the diversification ratio.
 7. **Why does a levered investor hold the tangency portfolio regardless of risk aversion?**
    Without a budget constraint, the mean-variance solution is $\Sigma^{-1}\mu/\gamma$: risk aversion only scales it. Leverage separates portfolio choice from risk choice (two-fund separation).
 8. **How is the Ledoit-Wolf intensity chosen, and how does it scale with $T$?**
@@ -454,7 +475,7 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 11. **How biased is the in-sample maximum Sharpe ratio?**
     $E[\hat\theta^2]\approx\theta^2+N/T$ (with $T$ in the units of the Sharpe ratio). With 11 assets and two years of data, the bias is 5.5 in annual squared Sharpe. Exactly, under the null, $E[\hat\theta^2]=(T-1)N/((T-N-2)T)$ (Hotelling).
 12. **Long-only maximum Sharpe is not a concave problem in $w$. How do you solve it exactly?**
-    Homogeneity: fix the numerator $\mu'y=1$ and minimise $y'\Sigma y$ over $y\ge0$, a convex quadratic programme. Or, as implemented, reduce it to NNLS on $\big(\begin{smallmatrix}L'\\ s'\end{smallmatrix}\big)z\approx\big(\begin{smallmatrix}0\\1\end{smallmatrix}\big)$, whose solution direction maximises the Sharpe ratio exactly (section 4.2).
+    Homogeneity: fix the numerator $\mu'y=1$ and minimise $y'\Sigma y$ over $y\ge0$, a convex quadratic programme. Or, as implemented, reduce it to NNLS on $\big(\begin{smallmatrix}L'\cr s'\end{smallmatrix}\big)z\approx\big(\begin{smallmatrix}0\cr1\end{smallmatrix}\big)$, whose solution direction maximises the Sharpe ratio exactly (section 4.2).
 13. **Prove that the risk-budgeting solution exists and is unique.**
     Spinu's objective $\frac12y'\Sigma y-\sum b_i\ln y_i$ is strictly convex on $y>0$ and coercive: it tends to infinity at the boundary and at infinity. So it has a unique minimiser, whose first-order conditions are the budget conditions after normalisation.
 14. **When does volatility targeting raise the Sharpe ratio?**
@@ -476,7 +497,7 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 
 **Level 2: understanding the estimators.**
 
-4. Show that, with the identity target, the covariance term $E\langle F-\Sigma,S-\Sigma\rangle$ is of lower order than $E\|S-\Sigma\|^2$ as $N$ grows.
+4. Show that, with the identity target, the covariance term $E\langle F-\Sigma,S-\Sigma\rangle$ is of lower order than $E\Vert S-\Sigma\Vert^2$ as $N$ grows.
 5. Simulate $\hat\theta^2$ for $N=5$ and $N=50$ with $T=250$ under the null, and compare with $(T-1)N/((T-N-2)T)$. What happens as $N\to T$?
 6. Prove that the Bayes-Stein intensity $\phi$ is 1 when all sample means are equal, and tends to 0 as $T\to\infty$ with fixed distinct true means.
 
@@ -554,3 +575,5 @@ Moving the allocation layer to C++ would save seconds on a task that runs once. 
 - Roncalli, T. (2013). *Introduction to Risk Parity and Budgeting*. Chapman and Hall/CRC.
 - Spinu, F. (2013). An algorithm for computing risk parity weights. SSRN working paper 2297383.
 - Tasche, D. (2000). Risk contributions and performance measurement. Working paper, Technische Universität München.
+
+</div>

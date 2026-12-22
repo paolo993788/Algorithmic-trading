@@ -1,12 +1,14 @@
 # NinjaTrader 8 strategies generated from the research library
 
+<div align="justify">
+
 Four NinjaScript strategies that implement, rule for rule, the bar strategies of `backtest_engine.bars`, so that a
 strategy validated in the [bar-strategies notebook](../../notebooks/bar_strategies/bar_strategies_and_ninjatrader.ipynb)
 can be run in NinjaTrader's Strategy Analyzer, on simulated accounts or live, and its platform trade list reconciled
 with the Python backtest trade by trade.
 
 | File | Strategy | Python rules | Bars |
-| --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- |
 | `BtDonchianBreakout.cs` | Channel breakout with an ATR stop and a channel trailing exit (Turtle system 1) | `bars.donchian_breakout_plan` | daily (or any) |
 | `BtRsi2MeanReversion.cs` | RSI(2) below 10 above the 200-bar average, exit above the 5-bar average (Connors and Alvarez) | `bars.rsi2_plan` | daily |
 | `BtOpeningRangeBreakout.cs` | First-bar direction, stop at the first bar's extreme, target in R multiples, exit on session close (Zarattini and Aziz) | `bars.opening_range_breakout_plan` | intraday (5-minute in the paper) |
@@ -58,7 +60,7 @@ the bar's close), on the same trading-hours template, with the same slippage and
 ## Inputs and outputs
 
 | Name | Format | Description |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | Historical bars | NinjaTrader export (`.txt`, semicolon-separated) | Read by `ninjatrader.read_export`; written by `ninjatrader.write_export` for import into the platform (*Tools > Historical Data > Import*). |
 | Strategy Analyzer trade list | CSV | Read by `ninjatrader.read_strategy_analyzer_trades` (columns Trade-#, Market pos., Qty, Entry price, Exit price, Entry time, Exit time, Profit, Commission, MAE, MFE, Bars, ...). |
 | Reconciliation | `dict` of DataFrames | `ninjatrader.reconcile_trades`: matched trades with price and profit differences, unmatched trades on either side, a summary. |
@@ -112,3 +114,5 @@ zero; ATR stop distances are converted to an integer number of ticks before subm
 - Connors, L. and Alvarez, C. (2009). *Short Term Trading Strategies That Work*. TradingMarkets.
 - Zarattini, C. and Aziz, A. (2023). Can day trading really be profitable? SSRN 4416622.
 - Lakonishok, J. and Smidt, S. (1988). Are seasonal anomalies real? A ninety-year perspective. *Review of Financial Studies*, 1(4), 403-425. McConnell, J. J. and Xu, W. (2008). Equity returns at the turn of the month. *Financial Analysts Journal*, 64(2), 49-64.
+
+</div>

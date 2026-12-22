@@ -1,5 +1,7 @@
 # Contributing
 
+<div align="justify">
+
 Keep changes small and focused. Explain the problem, the proposed change and the validation performed.
 
 - Create a branch from `main` and submit a pull request.
@@ -9,3 +11,5 @@ Keep changes small and focused. Explain the problem, the proposed change and the
 - Keep research notebooks reproducible. Identify data sources, sample periods, random seeds and limitations.
 - Run the existing tests and review the resulting figures. See the repository README and `docs/publishing.md` for project-specific instructions.
 - Do not commit credentials, private data or generated caches.
+
+</div>

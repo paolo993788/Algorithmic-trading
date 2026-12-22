@@ -49,10 +49,9 @@ def load(official=True) -> dict:
         source = "Source: ECB euro reference rates; EIA spot prices and Federal Reserve H.15 yields via FRED"
         source_pairs = "Source: EIA spot prices via FRED"
     else:
-        universe = synthetic.trending_prices(n=7000, n_assets=8, start=START)
+        universe = synthetic.trending_prices(n=7000, n_assets=8, start=START).loc[:END]
         pair = synthetic.cointegrated_pair(n=9500, start="1988-01-04").rename(columns={"y": "WTI", "x": "Brent"})
         source = source_pairs = "Simulated prices, not market data"
-    universe = universe.loc[START:END].ffill(limit=5)
     y, x = pair["WTI"], pair["Brent"]
     out = {"source": source, "source_pairs": source_pairs, "official": official}
 
@@ -214,7 +213,7 @@ def momentum_overfitting(t, d):
     right.tick_params(labelleft=False)
     first, second = f"1999{DASH}2012", f"2013{DASH}2025"
     panel_title(left, t, "All the rules", f"Sharpe ratio in {second} against {first}")
-    panel_title(right, t, "By look-back period", "Sharpe ratio by look-back in days, a line for each volatility window")
+    panel_title(right, t, "By look-back period", "Sharpe ratio by look-back in days, a line per volatility window")
     key = [Line2D([], [], color=t["residual"], marker="o", ms=6, lw=0, label="One rule"),
            Line2D([], [], color=chosen[0][3], marker="o", ms=8, lw=0, label=f"Best rule of {first} ({best['lookback']:.0f} days)"),
            Line2D([], [], color=chosen[1][3], marker="o", ms=8, lw=0, label="12-month rule, set in advance"),
@@ -339,7 +338,7 @@ def turn_of_month(t, d):
                      f"{after:.2f} since", color))
     logs = np.log1p(returns[["Turn-of-month days", "All other days"]])
     share, early = logs.sum().iloc[0] / logs.sum().sum(), logs.iloc[:, 0].loc[:CALENDAR_IS_END].sum() / logs.iloc[:, 0].sum()
-    compose(fig, ax, t, f"Four days a month made {share:.0%} of the {d['name']}'s growth" + (f", mostly before {split.year}" if early > 0.6 else ""),
+    compose(fig, ax, t, f"Four days a month made {share:.0%} of the {d['name']}\u2019s growth" + (f", mostly before {split.year}" if early > 0.6 else ""),
             f"Growth of 1 since {growth.index[0]:%Y}, logarithmic scale: the last trading day of each month and the first three of the next "
             f"({d['held'].mean():.0%} of days,\nafter costs), all other days, and buy and hold", d["source"], gutter=gutter(fig, [e[2] for e in ends]))
     direct_labels(ax, t, ends, min_gap=27)

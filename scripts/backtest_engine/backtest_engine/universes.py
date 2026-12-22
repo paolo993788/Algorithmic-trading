@@ -12,12 +12,12 @@ the 3-month Treasury bill):
   DEXCAUS, DEXUSAL): the excess return of a long forward position, approximated by the spot return plus the interest
   differential accrued over the interval, (i_foreign - i_USD) days / 360, with the OECD 3-month interbank rates
   (monthly averages; the average of the previous month is used, so it was known at the time). The Swiss rate starts in
-  July 1999, so the universe starts at the end of August 1999.
+  July 1999, so the universe starts in August 1999.
 * Cash: 3-month Treasury bill, secondary market (FRED DTB3, discount basis), accrued as y days / 360 from the
   previous day's rate.
 
 The calendar is that of the H.15 10-year yield (US business days). Series that do not trade on a US business day
-(Tokyo holidays, the ECB-less H.10 gaps) are carried forward for at most five days, so their move shows up on the
+(Tokyo holidays, days without an H.10 rate) are carried forward for at most five days, so their move shows up on the
 next available day; Tokyo also closes before New York, which lowers measured same-day correlations with US assets.
 These are research proxies for futures and forwards, not the returns of tradable contracts.
 """
@@ -61,7 +61,8 @@ def load_multi_asset_excess_returns(start="1999-01-04", end="2025-12-31") -> pd.
                                end=end).resample("ME").last()
     rates = pd.DataFrame({c: rates_raw[RATE_SERIES[c]] for c in ["USD", *FX_SERIES]})
     rates["JPY"] = rates["JPY"].fillna(rates_raw[JPY_FALLBACK])
-    known = rates.shift(1).reindex(calendar, method="ffill")          # previous month's average, known in month m
+    rates.index = rates.index.to_period("M")
+    known = rates.shift(1).reindex(calendar.to_period("M")).set_axis(calendar)          # last month's average is known
     out = {}
     for label, p in prices.items():
         out[label] = p.pct_change() - rf
@@ -75,7 +76,7 @@ def load_multi_asset_excess_returns(start="1999-01-04", end="2025-12-31") -> pd.
 
 def synthetic_multi_asset(n: int = 6800, start: str = "1999-01-05", seed: int = 31) -> pd.DataFrame:
     """Simulated daily excess returns with the same asset labels, a realistic volatility ranking and correlation
-    blocks (rates, equities, currencies) and small positive means. Offline mode only; not market data."""
+    blocks (rates, equities, currencies) and annual Sharpe ratios between 0 and 0.3. Offline mode only; not market data."""
     rng = np.random.default_rng(seed)
     labels = list(ASSET_CLASS)
     vol = np.array([0.015, 0.07, 0.13, 0.22, 0.20, 0.09, 0.08, 0.10, 0.10, 0.07, 0.11]) / np.sqrt(252)
@@ -90,7 +91,8 @@ def synthetic_multi_asset(n: int = 6800, start: str = "1999-01-05", seed: int = 
         for j in range(3, 5):
             corr[i, j] = corr[j, i] = -0.2
     cov = corr * np.outer(vol, vol)
-    mean = np.array([0.1, 0.3, 0.3, 0.3, 0.2, 0.05, 0.05, 0.0, 0.05, 0.05, 0.05]) * vol
+    sharpe = np.array([0.1, 0.3, 0.3, 0.3, 0.2, 0.05, 0.05, 0.0, 0.05, 0.05, 0.05])    # annual
+    mean = sharpe * vol / np.sqrt(252)
     x = rng.multivariate_normal(mean, cov, size=n)
     frame = pd.DataFrame(x, index=pd.bdate_range(start, periods=n), columns=labels)
     frame.attrs["source"] = f"synthetic multi-asset excess returns (seed {seed}), not market data"

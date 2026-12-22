@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy import optimize
 
 from . import require_cpp
 
@@ -28,20 +27,52 @@ def kalman_hedge(y: pd.Series, x: pd.Series, delta: float, obs_var: float, init_
     return frame
 
 
+def _maximise(evaluate, start, tol=1e-12, max_step=3.0, max_iterations=200):
+    """BFGS ascent on `evaluate(p) -> (value, gradient, information)`: (p, value, converged).
+
+    The inverse information at the start replaces the usual identity as first metric, so that the first step is already
+    of the right size in every direction. Steps are at most `max_step` long in each parameter and are halved until
+    the value increases enough (Armijo condition). The search stops when the predicted gain is below
+    `tol` max(1, |value|).
+    """
+    p = np.asarray(start, dtype=float)
+    value, gradient, information = evaluate(p)
+    metric = np.linalg.pinv(information, hermitian=True)
+    for _ in range(max_iterations):
+        step = metric @ gradient
+        if 0.5 * gradient @ step <= tol * max(1.0, abs(value)):
+            return p, value, True
+        step *= min(1.0, max_step / np.abs(step).max())
+        for _ in range(40):
+            new_value, new_gradient, new_information = evaluate(p + step)
+            if new_value > value + 1e-4 * gradient @ step:
+                break
+            step = 0.5 * step
+        else:
+            return p, value, False
+        change = gradient - new_gradient
+        curvature = change @ step
+        if curvature > 0.0:
+            projection = np.eye(len(p)) - np.outer(step, change) / curvature
+            metric = projection @ metric @ projection.T + np.outer(step, step) / curvature
+        else:
+            metric = np.linalg.pinv(new_information, hermitian=True)
+        p, value, gradient = p + step, new_value, new_gradient
+    return p, value, False
+
+
 def fit_kalman_mle(y: pd.Series, x: pd.Series, burn_in=20, init_var=1e4):
-    """Maximum-likelihood estimates of (delta, obs_var) from the prediction-error decomposition."""
+    """Maximum-likelihood estimates of (delta, obs_var) from the prediction-error decomposition.
+
+    The search runs over (logit delta, ln obs_var) with the exact gradient of the filter, from delta = 1e-4 and the
+    variance of the daily changes of y. A parameter whose best value is zero is driven to a negligible positive number.
+    """
     core = require_cpp()
     yv, xv = y.to_numpy(dtype=float), x.to_numpy(dtype=float)
-
-    def negloglik(params):
-        delta = 1.0 / (1.0 + np.exp(-params[0]))
-        obs_var = np.exp(params[1])
-        return -core.kalman_regression(yv, xv, delta, obs_var, init_var, burn_in)["loglik"]
-
-    start = np.array([np.log(1e-4 / (1 - 1e-4)), np.log(np.var(np.diff(yv)))])
-    res = optimize.minimize(negloglik, start, method="Nelder-Mead", options={"xatol": 1e-8, "fatol": 1e-8, "maxiter": 4000})
-    delta = float(1.0 / (1.0 + np.exp(-res.x[0])))
-    return {"delta": delta, "obs_var": float(np.exp(res.x[1])), "loglik": float(-res.fun), "success": bool(res.success)}
+    start = np.log([1e-4 / (1.0 - 1e-4), np.nanvar(np.diff(yv))])
+    p, loglik, converged = _maximise(lambda p: core.kalman_likelihood(yv, xv, p[0], p[1], init_var, burn_in), start)
+    return {"delta": float(1.0 / (1.0 + np.exp(-p[0]))), "obs_var": float(np.exp(p[1])), "loglik": float(loglik),
+            "success": converged}
 
 
 # --------------------------------------------------------------------------- pairs trading

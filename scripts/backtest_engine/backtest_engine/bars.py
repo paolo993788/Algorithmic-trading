@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from itertools import accumulate
 
 import numpy as np
 import pandas as pd
@@ -153,42 +154,37 @@ def nt_min(x, period: int) -> np.ndarray:
     return pd.Series(np.asarray(x, dtype=float)).rolling(period, min_periods=1).min().to_numpy()
 
 
+def _wilder(x, period: int, start: float) -> np.ndarray:
+    """Wilder's moving average a[t] = ((period - 1) a[t-1] + x[t]) / period: `start`, then one value per element of x."""
+    return np.array(list(accumulate(x.tolist(), lambda a, v: (a * (period - 1) + v) / period, initial=float(start))))
+
+
 def nt_rsi(close, period: int) -> np.ndarray:
     """NinjaTrader's RSI (the `Default` plot): 50 until period - 1 bars exist, then Wilder's smoothing of the
     average up and down moves seeded with their simple averages over the first `period` bars (the move of bar 0
     counts as zero); 100 when the average down move is zero."""
     c = np.asarray(close, dtype=float)
-    n = c.size
-    out = np.full(n, 50.0)
-    up = np.zeros(n)
-    down = np.zeros(n)
-    up[1:] = np.maximum(c[1:] - c[:-1], 0.0)
-    down[1:] = np.maximum(c[:-1] - c[1:], 0.0)
-    avg_up = avg_down = 0.0
-    for t in range(n):
-        if t + 1 < period:
-            continue
-        if t + 1 == period:
-            avg_up, avg_down = up[: t + 1].mean(), down[: t + 1].mean()
-        else:
-            avg_up = (avg_up * (period - 1) + up[t]) / period
-            avg_down = (avg_down * (period - 1) + down[t]) / period
-        out[t] = 100.0 if avg_down == 0.0 else 100.0 - 100.0 / (1.0 + avg_up / avg_down)
+    out = np.full(c.size, 50.0)
+    if c.size < period:
+        return out
+    move = np.diff(c, prepend=c[:1])
+    up, down = (_wilder(x[period:], period, x[:period].mean()) for x in (np.maximum(move, 0.0), np.maximum(-move, 0.0)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out[period - 1:] = np.where(down == 0.0, 100.0, 100.0 - 100.0 / (1.0 + up / down))
     return out
 
 
 def nt_atr(high, low, close, period: int) -> np.ndarray:
     """NinjaTrader's ATR: high - low on the first bar, then ((min(t + 1, period) - 1) ATR[t-1] + TR[t]) / min(t + 1, period)."""
     h, l, c = (np.asarray(v, dtype=float) for v in (high, low, close))
-    n = h.size
-    out = np.zeros(n)
-    if n == 0:
-        return out
-    out[0] = h[0] - l[0]
-    for t in range(1, n):
-        tr = max(h[t] - l[t], abs(h[t] - c[t - 1]), abs(l[t] - c[t - 1]))
-        m = min(t + 1, period)
-        out[t] = ((m - 1) * out[t - 1] + tr) / m
+    true_range = h - l
+    true_range[1:] = np.maximum(true_range[1:], np.maximum(np.abs(h[1:] - c[:-1]), np.abs(l[1:] - c[:-1])))
+    out = true_range.copy()
+    first = max(period - 1, 1)
+    for t in range(1, min(first, out.size)):                     # average of the bars so far
+        out[t] = (t * out[t - 1] + true_range[t]) / (t + 1)
+    if out.size > first:
+        out[first - 1:] = _wilder(true_range[first:], period, out[first - 1])
     return out
 
 

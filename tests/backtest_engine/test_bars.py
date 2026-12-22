@@ -248,6 +248,31 @@ def test_indicators_match_their_definitions():
     assert bl.nt_rsi(np.arange(1.0, 30.0), 2)[-1] == 100.0     # only up moves
 
 
+@pytest.mark.parametrize("period", [1, 2, 14])
+@pytest.mark.parametrize("n", [1, 2, 13, 14, 15, 60])
+def test_wilder_averages_bar_by_bar(period, n):
+    rng = np.random.default_rng(n)
+    c = 100 + np.cumsum(rng.normal(0, 1, n))
+    h, l = c + rng.uniform(0, 1, n), c - rng.uniform(0, 1, n)
+    atr, rsi = bl.nt_atr(h, l, c, period), bl.nt_rsi(c, period)
+    average, moves, up, down = h[0] - l[0], [0.0], 0.0, 0.0
+    for t in range(n):
+        if t:
+            moves.append(c[t] - c[t - 1])
+            true_range = max(h[t] - l[t], abs(h[t] - c[t - 1]), abs(l[t] - c[t - 1]))
+            m = min(t + 1, period)
+            average = ((m - 1) * average + true_range) / m
+        assert atr[t] == pytest.approx(average, rel=1e-13)
+        if t + 1 < period:
+            assert rsi[t] == 50.0
+            continue
+        if t + 1 == period:
+            up, down = (sum(max(sign * v, 0.0) for v in moves) / period for sign in (1.0, -1.0))
+        else:
+            up, down = (((period - 1) * a + max(sign * moves[t], 0.0)) / period for a, sign in ((up, 1.0), (down, -1.0)))
+        assert rsi[t] == pytest.approx(100.0 - 100.0 / (1.0 + up / down) if down else 100.0, rel=1e-12)
+
+
 def test_round_to_tick_half_away_from_zero():
     np.testing.assert_allclose(bl.round_to_tick([100.125, 100.124, 100.126, -100.125, 0.375], 0.25), [100.25, 100.0, 100.25, -100.25, 0.5])
     np.testing.assert_allclose(bl.round_to_tick([1.005, 2.675], 0.01), [1.01, 2.68])

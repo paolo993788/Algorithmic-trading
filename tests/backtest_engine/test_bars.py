@@ -211,9 +211,9 @@ def test_input_validation():
         bl.run(bars, bl.empty_plan(bars.index), INDEX)
     bars = frame([(100, 101, 99, 100), (100, 101, 99, 100)])
     plan = plan_with(bars, long_type=[2, 0])  # stop entry without a price
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         bl.run(bars, plan, INDEX)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         bl.run(bars, bl.empty_plan(bars.index), INDEX.with_(slippage_ticks=1.0, tick_size=0.0))
 
 
@@ -248,6 +248,31 @@ def test_indicators_match_their_definitions():
     assert bl.nt_rsi(np.arange(1.0, 30.0), 2)[-1] == 100.0     # only up moves
 
 
+@pytest.mark.parametrize("period", [1, 2, 14])
+@pytest.mark.parametrize("n", [1, 2, 13, 14, 15, 60])
+def test_wilder_averages_bar_by_bar(period, n):
+    rng = np.random.default_rng(n)
+    c = 100 + np.cumsum(rng.normal(0, 1, n))
+    h, l = c + rng.uniform(0, 1, n), c - rng.uniform(0, 1, n)
+    atr, rsi = bl.nt_atr(h, l, c, period), bl.nt_rsi(c, period)
+    average, moves, up, down = h[0] - l[0], [0.0], 0.0, 0.0
+    for t in range(n):
+        if t:
+            moves.append(c[t] - c[t - 1])
+            true_range = max(h[t] - l[t], abs(h[t] - c[t - 1]), abs(l[t] - c[t - 1]))
+            m = min(t + 1, period)
+            average = ((m - 1) * average + true_range) / m
+        assert atr[t] == pytest.approx(average, rel=1e-13)
+        if t + 1 < period:
+            assert rsi[t] == 50.0
+            continue
+        if t + 1 == period:
+            up, down = (sum(max(sign * v, 0.0) for v in moves) / period for sign in (1.0, -1.0))
+        else:
+            up, down = (((period - 1) * a + max(sign * moves[t], 0.0)) / period for a, sign in ((up, 1.0), (down, -1.0)))
+        assert rsi[t] == pytest.approx(100.0 - 100.0 / (1.0 + up / down) if down else 100.0, rel=1e-12)
+
+
 def test_round_to_tick_half_away_from_zero():
     np.testing.assert_allclose(bl.round_to_tick([100.125, 100.124, 100.126, -100.125, 0.375], 0.25), [100.25, 100.0, 100.25, -100.25, 0.5])
     np.testing.assert_allclose(bl.round_to_tick([1.005, 2.675], 0.01), [1.01, 2.68])
@@ -256,15 +281,40 @@ def test_round_to_tick_half_away_from_zero():
 # --------------------------------------------------------------------------- sessions
 
 
+def test_sessions_follow_the_wall_clock_in_a_time_zone():
+    # The clocks change on 10 March 2024: 18:05 is one hour earlier in elapsed time since midnight.
+    idx = pd.DatetimeIndex(["2024-03-08 17:55", "2024-03-08 18:05", "2024-03-10 17:55", "2024-03-10 18:05",
+                            "2024-03-11 09:30", "2024-03-11 09:35"])
+    local = idx.tz_localize("America/New_York")
+    for stamps in (idx, local):
+        np.testing.assert_array_equal(bl.session_ids(stamps, session_start="18:00"), [0, 1, 2, 3, 3, 3])
+        bars = pd.DataFrame({"close": 1.0}, index=stamps)
+        assert list(bl.restrict_to_session(bars, "09:30", "17:55").index) == list(stamps[[0, 2, 5]])
+
+
 def test_session_ids_and_rth_filter():
-    idx = pd.DatetimeIndex(["2024-01-02 09:35", "2024-01-02 16:00", "2024-01-02 17:00", "2024-01-02 18:05",
-                            "2024-01-03 09:35", "2024-01-03 16:00"])
+    idx = pd.DatetimeIndex(["2024-01-02 09:35", "2024-01-02 16:00", "2024-01-02 18:00", "2024-01-02 18:05",
+                            "2024-01-03 09:35", "2024-01-03 16:00"])                 # 18:00: last bar of the old session
     np.testing.assert_array_equal(bl.session_ids(idx), [0, 0, 0, 0, 1, 1])
     np.testing.assert_array_equal(bl.session_ids(idx, session_start="18:00"), [0, 0, 0, 1, 1, 1])
     bars = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}, index=idx)
     kept = bl.restrict_to_session(bars, "09:30", "16:00")
     assert list(kept.index.strftime("%H:%M")) == ["09:35", "16:00", "09:35", "16:00"]
     assert bl.first_bar_of_session(np.array([0, 0, 1, 1, 2])).tolist() == [True, False, True, False, True]
+
+
+def test_check_bars():
+    good = pd.DataFrame({"open": [10.0, 11.0], "high": [12.0, 11.0], "low": [9.0, 10.0], "close": [11.0, 10.0]},
+                        index=pd.bdate_range("2024-01-01", periods=2))
+    assert bl.check_bars(good) is good
+    for column, value in (("high", 10.5), ("low", 10.5), ("open", 12.5), ("close", 8.5), ("open", np.nan)):
+        bad = good.copy()
+        bad.loc[bad.index[0], column] = value
+        with pytest.raises(ValueError):
+            bl.check_bars(bad)
+    for bad in (good.iloc[::-1], good.drop(columns="low")):
+        with pytest.raises(ValueError):
+            bl.check_bars(bad)
 
 
 # --------------------------------------------------------------------------- strategy plans
@@ -348,6 +398,39 @@ def test_rsi2_rules(daily):
     assert all(plan["long_type"].iloc[b - 1] == 1 for b in res.trades["entry_bar"])
 
 
+def test_next_weekday():
+    days = pd.date_range("2024-05-31", periods=4)                                   # Friday to Monday
+    assert list(bl.next_weekday(days).strftime("%d")) == ["03", "03", "03", "04"]
+    assert list(bl.next_weekday(days, 6).strftime("%d")) == ["10", "10", "10", "11"]
+    assert bl.next_weekday(days, 0).equals(days)
+
+
+@pytest.mark.parametrize("days_before, days_after", [(0, 1), (1, 3), (4, 2)])
+def test_turn_of_month_plan_matches_a_daily_count(daily, days_before, days_after):
+    bars = daily[np.random.default_rng(12).random(len(daily)) > 0.05]               # holidays
+    plan = bl.turn_of_month_plan(bars, bl.INSTRUMENTS["index"], days_before, days_after)
+    count = 0
+    for t, day in enumerate(bars.index):
+        count = count + 1 if t and day.month == bars.index[t - 1].month else 1
+        later = [d for d in pd.date_range(day + pd.Timedelta(days=1), periods=20) if d.weekday() < 5]
+        left = sum(d.month == day.month for d in later)                             # weekdays left in the month
+        enter = left == days_before or (count == 1 and days_before > 0)
+        assert plan["long_exit"].iloc[t] == (count == days_after)
+        assert plan["long_type"].iloc[t] == (enter and count != days_after)
+
+
+def test_synthetic_intraday_bars_are_contiguous():
+    bars = synthetic.intraday_bars(n_days=250, seed=5, annual_vol=0.2)
+    bl.check_bars(bars)
+    times = bars.index.strftime("%H:%M")
+    assert len(bars) == 250 * 78 and times[0] == "09:35" and times[77] == "16:00"
+    inside = times[1:] != "09:35"
+    assert (bars["open"].to_numpy()[1:] == bars["close"].to_numpy()[:-1])[inside].all()
+    assert np.allclose(bars[["open", "high", "low", "close"]] % 0.25, 0.0)
+    close = np.log(bars["close"].to_numpy()[77::78])
+    assert np.diff(close).std() * np.sqrt(252) == pytest.approx(0.2, rel=0.15)      # s.e. 4.5%
+
+
 def test_turn_of_month_calendar(daily):
     inst = bl.INSTRUMENTS["index"]
     plan = bl.turn_of_month_plan(daily, inst, days_before=1, days_after=3)
@@ -357,7 +440,7 @@ def test_turn_of_month_calendar(daily):
     # exits at the open of the fourth trading day of the next month.
     for _, tr in trades.iterrows():
         entry, exit_ = tr["entry_time"], tr["exit_time"]
-        last_weekday = bl.next_weekday(entry).month != entry.month
+        last_weekday = bl.next_weekday([entry]).month[0] != entry.month
         second_bar = entry.day <= 4 and daily.index.get_loc(entry) > 0 and daily.index[daily.index.get_loc(entry) - 1].month == entry.month
         assert last_weekday or second_bar
         month_bars = daily.index[(daily.index.year == exit_.year) & (daily.index.month == exit_.month)]

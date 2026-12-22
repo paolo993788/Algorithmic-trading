@@ -11,17 +11,20 @@ sum to one (fully invested, long only unless stated). They differ in how much th
       min_y  1/2 y' Sigma y - sum_i b_i ln y_i,   y > 0,      w = y / sum(y),
   whose first-order condition (Sigma y)_i = b_i / y_i makes y_i (Sigma y)_i proportional to b_i; the solution is
   unique and found by damped Newton steps;
-* minimum variance, min w' Sigma w subject to the constraints: the covariance only (closed form without
-  constraints, w = Sigma^{-1} 1 / 1' Sigma^{-1} 1);
+* minimum variance, min w' Sigma w: the covariance only (Sigma^{-1} 1 / 1' Sigma^{-1} 1 without constraints);
 * maximum diversification (Choueifaty and Coignard, 2008), max (w' sigma) / sqrt(w' Sigma w): minimum variance on
   the correlation matrix, rescaled by 1/sigma;
 * mean-variance, max mu' w - (gamma/2) w' Sigma w: means and covariance. An investor who can lever or de-lever
   (futures, or a volatility target) holds the maximum-Sharpe (tangency) portfolio, max mu' w / sqrt(w' Sigma w),
-  whatever the risk aversion: w proportional to Sigma^{-1} mu without constraints; long only, the problem becomes
-  the quadratic programme min y' Sigma y subject to mu' y = 1, y >= 0, with w = y / sum(y). Sample means are so
-  noisy (Chopra and Ziemba, 1993) that they are usually shrunk, here with the Bayes-Stein estimator of Jorion
-  (1986): towards the mean of the minimum-variance portfolio with intensity
+  whatever the risk aversion: w proportional to Sigma^{-1} mu without constraints. Sample means are so noisy (Chopra
+  and Ziemba, 1993) that they are usually shrunk, here with the Bayes-Stein estimator of Jorion (1986): towards the
+  mean of the minimum-variance portfolio with intensity
       phi = (N + 2) / ((N + 2) + T (mu_hat - mu_0 1)' Sigma^{-1} (mu_hat - mu_0 1)).
+
+Minimum variance, maximum diversification and maximum Sharpe are one problem, max m' w / sqrt(w' Sigma w), with m = 1,
+m = sigma and m = mu: they are the best portfolios of investors who believe that expected excess returns are all equal,
+proportional to volatilities, or equal to the estimates. With binding constraints this problem and the mean-variance
+one are quadratic programmes, solved here by finite active-set methods (exact up to round-off).
 
 Risk decomposition (Euler): for a risk measure R(w) homogeneous of degree one, R(w) = sum_i w_i dR/dw_i. For
 volatility the components are w_i (Sigma w)_i / sigma_p; for expected shortfall at level alpha they are
@@ -88,121 +91,139 @@ def risk_budget(cov, budgets=None, tol: float = 1e-12, max_iter: int = 200) -> n
     return y / y.sum()
 
 
-def _qp(objective, gradient, n, bounds, x0):
-    constraints = [{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": lambda w: np.ones_like(w)}]
-    res = optimize.minimize(objective, x0, jac=gradient, bounds=bounds, constraints=constraints, method="SLSQP",
-                            options={"ftol": 1e-14, "maxiter": 1000})
-    if not res.success:
-        raise RuntimeError(f"optimisation failed: {res.message}")
-    w = np.where(np.abs(res.x) < 1e-12, 0.0, res.x)
-    return w / w.sum()
+def _bounds(n: int, long_only: bool, max_weight: float) -> tuple[float, float]:
+    """Smallest and largest weight, after checking that a fully invested portfolio can satisfy the cap."""
+    if max_weight * n < 1.0 - 1e-12:
+        raise ValueError("max_weight is below 1 / N: no fully invested portfolio satisfies it")
+    return (0.0, min(max_weight, 1.0)) if long_only else (-max_weight, max_weight)
 
 
-def _bounds(n, long_only, max_weight):
-    lower = 0.0 if long_only else -max_weight
-    return [(lower, max_weight)] * n
+def _best_bounded(cov, c, lower: float, upper: float, w) -> tuple[np.ndarray, np.ndarray]:
+    """The w that maximises c'w - w' Sigma w / 2 with sum(w) = 1 and lower <= w <= upper, from admissible weights w.
+
+    Active-set method: some assets are held at a bound and the others move towards the best portfolio without bounds
+    until one of them meets a bound and is held there. At the best portfolio for a set of held assets, the asset that
+    gains most from leaving its bound is released. The weights are admissible at every step and the objective never
+    falls, so the method ends after finitely many steps. Returns the weights and the mask of the assets not held.
+    """
+    w = np.array(w, dtype=float)
+    free = (w > lower) & (w < upper)
+    for _ in range(100 * w.size):
+        utility = c - cov @ w                                    # marginal: equal for all free assets at the optimum
+        if free.any():
+            a, one = np.linalg.solve(cov[np.ix_(free, free)], np.column_stack([utility[free], np.ones(free.sum())])).T
+            level = (a.sum() - (1.0 - w.sum())) / one.sum()
+            move = a - level * one
+            room = np.where(move > 0.0, upper - w[free], lower - w[free])
+            steps = np.divide(room, move, out=np.full(move.size, np.inf), where=move != 0.0)
+            first = int(np.argmin(steps))
+            w[free] += min(steps[first], 1.0) * move
+            if steps[first] < 1.0:
+                i = np.flatnonzero(free)[first]
+                w[i], free[i] = upper if move[first] > 0.0 else lower, False
+                continue
+            utility = c - cov @ w
+        low, high = ~free & (w <= lower), ~free & (w > lower)
+        best = np.argmax(np.where(low, utility, -np.inf))        # held at the lower bound, would gain most by rising
+        worst = np.argmin(np.where(high, utility, np.inf))       # held at the upper bound, would gain most by falling
+        rise = utility[best] if low.any() else -np.inf
+        fall = utility[worst] if high.any() else np.inf
+        tolerance = 1e-14 * w.size * np.max(np.abs(c) + np.abs(cov) @ np.abs(w))
+        if not free.any():                                       # a sale must pay for a purchase
+            if rise - fall <= tolerance:
+                return w, free
+            free[[best, worst]] = True
+        elif max(rise - level, level - fall) <= tolerance:
+            return w, free
+        else:
+            free[best if rise - level >= level - fall else worst] = True
+    raise RuntimeError("the active-set method did not converge")  # pragma: no cover - finite in exact arithmetic
+
+
+def _maximum_ratio(m, cov, long_only: bool, max_weight: float) -> np.ndarray:
+    """Weights that sum to one and maximise m'w / sqrt(w' Sigma w), with 0 <= w <= max_weight (long only) or
+    |w| <= max_weight; all zero if no such portfolio has m'w > 0.
+
+    Without binding constraints w is proportional to Sigma^{-1} m. Long only, the ratio, which does not depend on the
+    scale of w, is maximised over the directions z = D w >= 0 (D the volatilities) by non-negative least squares: with
+    the correlation matrix C and s proportional to D^{-1} m, for z = a u with s'u > 0
+        min_a  a^2 u'Cu + (a s'u - 1)^2  =  f(u) / (1 + f(u)),      f(u) = u'Cu / (s'u)^2,
+    increases with f, so the z that minimises z'Cz + (s'z - 1)^2 has the direction of the largest ratio.
+
+    With other bounds the solution is a point of the mean-variance frontier: w(x), which maximises
+    x m'w - w' Sigma w / 2, has the largest ratio when x m'w = w' Sigma w. The left-hand side is smaller below that risk
+    tolerance x and larger above it. While the same assets are at their bounds w(x) = a + b x and the condition is
+    linear in x, so that Newton's method, kept within a bracket, reaches the solution in a few steps.
+    """
+    n = m.size
+    lower, upper = _bounds(n, long_only, max_weight)
+    closed = np.linalg.solve(cov, m)
+    if closed.sum() > 0.0:
+        w = closed / closed.sum()
+        if w.min() >= lower and w.max() <= upper:
+            return w
+    elif np.isinf(lower):
+        raise ValueError("1' Sigma^-1 m <= 0: the unconstrained tangency portfolio is not defined")
+    order = np.argsort(-m, kind="stable")                        # largest m'w: the assets with the largest m at the cap
+    w = np.empty(n)
+    w[order] = lower + np.clip(1.0 - n * lower - (upper - lower) * np.arange(n), 0.0, upper - lower)
+    if m @ w <= 0.0:
+        return np.zeros(n)
+    if long_only:
+        sd = np.sqrt(np.diag(cov))
+        s = m / sd / (m / sd).max()
+        root = np.linalg.cholesky(cov / np.outer(sd, sd)).T
+        z = optimize.nnls(np.vstack([root, s]), np.append(np.zeros(n), 1.0))[0] / sd
+        if z.max() <= upper * z.sum():
+            return z / z.sum()
+    x, low, high = (w @ cov @ w) / (m @ w), 0.0, np.inf
+    for _ in range(200):
+        w, free = _best_bounded(cov, x * m, lower, upper, w)
+        a, one = np.linalg.solve(cov[np.ix_(free, free)], np.column_stack([m[free], np.ones(free.sum())])).T
+        slope = m[free] @ (a - one * (a.sum() / one.sum())) if free.any() else 0.0           # m'b = b' Sigma b
+        variance, mean = w @ cov @ w - slope * x * x, m @ w - slope * x                      # of the portfolio a
+        low, high = (x, high) if mean * x < variance else (low, x)
+        new = variance / mean if mean > 0.0 else np.inf
+        if abs(new - x) <= 1e-9 * x:
+            return w
+        x = new if low < new < high else 2.0 * x if np.isinf(high) else 0.5 * (low + high)
+    raise RuntimeError("the search along the frontier did not converge")  # pragma: no cover
 
 
 def minimum_variance(cov, long_only: bool = True, max_weight: float = 1.0) -> np.ndarray:
-    """Fully invested minimum-variance weights (quadratic programme when bounds bind)."""
+    """Fully invested minimum-variance weights."""
     cov = np.asarray(cov, dtype=float)
-    n = cov.shape[0]
-    ones = np.ones(n)
-    closed = np.linalg.solve(cov, ones)
-    closed /= closed.sum()
-    lower = 0.0 if long_only else -max_weight
-    if np.all(closed >= lower - 1e-12) and np.all(closed <= max_weight + 1e-12):
-        return closed
-    return _qp(lambda w: w @ cov @ w, lambda w: 2.0 * cov @ w, n, _bounds(n, long_only, max_weight),
-               np.full(n, 1.0 / n))
+    return _maximum_ratio(np.ones(cov.shape[0]), cov, long_only, max_weight)
 
 
 def maximum_diversification(cov, long_only: bool = True, max_weight: float = 1.0) -> np.ndarray:
     """Weights maximising the diversification ratio (w' sigma) / sqrt(w' Sigma w)."""
     cov = np.asarray(cov, dtype=float)
-    sd = np.sqrt(np.diag(cov))
-    corr = cov / np.outer(sd, sd)
-    v = minimum_variance(corr, long_only, max_weight=np.inf if not long_only else 1.0)
-    w = v / sd
-    w /= w.sum()
-    if np.max(w) > max_weight + 1e-12:   # a weight cap is not invariant to the rescaling: solve directly
-        n = cov.shape[0]
-        return _qp(lambda x: -(x @ sd) / np.sqrt(x @ cov @ x),
-                   lambda x: -(sd * np.sqrt(x @ cov @ x) - (x @ sd) * (cov @ x) / np.sqrt(x @ cov @ x)) / (x @ cov @ x),
-                   n, _bounds(n, long_only, max_weight), w.clip(0, max_weight) / w.clip(0, max_weight).sum())
-    return w
+    return _maximum_ratio(np.sqrt(np.diag(cov)), cov, long_only, max_weight)
+
+
+def maximum_sharpe(mu, cov, long_only: bool = True, max_weight: float = 1.0) -> np.ndarray:
+    """Tangency weights maximising mu' w / sqrt(w' Sigma w), summing to one.
+
+    If no admissible portfolio has a positive expected excess return the optimum is cash and the weights are all zero.
+    Without constraints the tangency portfolio exists only when 1' Sigma^{-1} mu > 0 (otherwise Sigma^{-1} mu is the
+    optimal *short* position and normalising it to sum to one flips its sign); a ValueError is raised then.
+    """
+    return _maximum_ratio(np.asarray(mu, dtype=float), np.asarray(cov, dtype=float), long_only, max_weight)
 
 
 def mean_variance(mu, cov, risk_aversion: float, long_only: bool = True, max_weight: float = 1.0) -> np.ndarray:
     """Fully invested weights maximising mu' w - (gamma / 2) w' Sigma w."""
     mu, cov = np.asarray(mu, dtype=float), np.asarray(cov, dtype=float)
     n = mu.size
+    lower, upper = _bounds(n, long_only, max_weight)
     inv_one = np.linalg.solve(cov, np.ones(n))
     inv_mu = np.linalg.solve(cov, mu)
     eta = (inv_mu.sum() - risk_aversion) / inv_one.sum()          # multiplier of the budget constraint
     closed = (inv_mu - eta * inv_one) / risk_aversion
-    lower = 0.0 if long_only else -max_weight
-    if np.all(closed >= lower - 1e-12) and np.all(closed <= max_weight + 1e-12):
+    if closed.min() >= lower and closed.max() <= upper:
         return closed
-    return _qp(lambda w: -(mu @ w) + 0.5 * risk_aversion * w @ cov @ w,
-               lambda w: -mu + risk_aversion * cov @ w, n, _bounds(n, long_only, max_weight), np.full(n, 1.0 / n))
-
-
-def maximum_sharpe(mu, cov, long_only: bool = True, max_weight: float = 1.0) -> np.ndarray:
-    """Tangency weights maximising mu' w / sqrt(w' Sigma w), summing to one.
-
-    Long only, if no asset has a positive expected excess return the optimum is cash and the weights are all zero.
-    Without constraints the tangency portfolio exists only when 1' Sigma^{-1} mu > 0 (otherwise Sigma^{-1} mu is the
-    optimal *short* position and normalising it to sum to one flips its sign); a ValueError is raised then.
-
-    Long only, the problem is solved exactly as non-negative least squares. Work with z = D y (D the volatilities),
-    the correlation matrix C = L L' and the Sharpe ratios s. For z = a u with u >= 0 and s'u > 0,
-        min_a  a^2 u'Cu + (a s'u - 1)^2  =  f(u) / (1 + f(u)),      f(u) = u'Cu / (s'u)^2 = 1 / Sharpe(u)^2,
-    which increases with f: minimising ||L'z||^2 + (s'z - 1)^2 over z >= 0 (an NNLS problem, solved by the finite
-    Lawson-Hanson active-set method) yields exactly the direction of maximum Sharpe ratio.
-    """
-    mu, cov = np.asarray(mu, dtype=float), np.asarray(cov, dtype=float)
-    n = mu.size
-    closed = np.linalg.solve(cov, mu)
-    lower = 0.0 if long_only else -max_weight
-    if closed.sum() > 0:
-        w = closed / closed.sum()
-        if np.all(w >= lower - 1e-12) and np.all(w <= max_weight + 1e-12):
-            return w
-    elif not long_only and np.isinf(max_weight):
-        raise ValueError("1' Sigma^-1 mu <= 0: the unconstrained tangency portfolio is not defined")
-    if long_only and mu.max() <= 0.0:
-        return np.zeros(n)
-    sd = np.sqrt(np.diag(cov))
-    c = cov / np.outer(sd, sd)
-    m = mu / sd
-    m = m / np.abs(m).max()
-    if long_only:
-        a = np.vstack([np.linalg.cholesky(c).T, m])
-        z, _ = optimize.nnls(a, np.r_[np.zeros(n), 1.0])
-        y = z / sd
-        w = y / y.sum()
-        if w.max() <= max_weight + 1e-12:
-            return w
-    # Weight caps (or bounded long-short positions): min z' C z subject to s' z = 1 and the bounds on
-    # w = y / sum(y), written as linear constraints on z, by sequential quadratic programming.
-    inv = np.diag(1.0 / sd)
-    cap = max_weight * np.outer(np.ones(n), 1.0 / sd) - inv              # max_weight sum(y) - y_i >= 0
-    cons = [{"type": "eq", "fun": lambda z: m @ z - 1.0, "jac": lambda z: m},
-            {"type": "ineq", "fun": lambda z: cap @ z, "jac": lambda z: cap}]
-    if not long_only:
-        floor = max_weight * np.outer(np.ones(n), 1.0 / sd) + inv        # y_i + max_weight sum(y) >= 0
-        cons += [{"type": "ineq", "fun": lambda z: floor @ z, "jac": lambda z: floor},
-                 {"type": "ineq", "fun": lambda z: z @ (1.0 / sd) - 1e-9, "jac": lambda z: 1.0 / sd}]
-    x0 = np.where(m > 0, m, 0.0)
-    x0 /= m @ x0
-    res = optimize.minimize(lambda z: z @ c @ z, x0, jac=lambda z: 2.0 * c @ z, constraints=cons, method="SLSQP",
-                            bounds=[(0.0, None)] * n if long_only else None, options={"ftol": 1e-14, "maxiter": 1000})
-    if not res.success:
-        raise RuntimeError(f"optimisation failed: {res.message}")
-    z = np.where(np.abs(res.x) < 1e-10 * np.abs(res.x).max(), 0.0, res.x)
-    y = z / sd
-    return y / y.sum()
+    return _best_bounded(cov, mu / risk_aversion, lower, upper, np.full(n, 1.0 / n))[0]
 
 
 def bayes_stein_means(x, cov=None) -> tuple[np.ndarray, float]:

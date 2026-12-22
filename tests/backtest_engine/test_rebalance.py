@@ -106,3 +106,53 @@ def test_volatility_target_with_one_asset():
         window = r.loc[:date, "a"].iloc[-lookback:]
         annual_vol = window.std() * np.sqrt(252)
         assert target["a"] * annual_vol == pytest.approx(target_vol, rel=1e-10)
+
+
+def day_by_day(r, allocator, lookback, lag, cost, target_vol, max_leverage):
+    """The documented timing written as a plain daily recursion (reference)."""
+    x = r.to_numpy()
+    n_obs, n = x.shape
+    decisions = {r.index.get_loc(d) for d in rb.rebalance_dates(r.index) if r.index.get_loc(d) + 1 >= lookback}
+    w, pending = np.zeros(n), {}
+    held, gross, costs = np.zeros((n_obs, n)), np.zeros(n_obs), np.zeros(n_obs)
+    for t in range(n_obs):
+        gross[t] = w @ x[t]
+        w = w * (1.0 + x[t]) / (1.0 + gross[t])
+        if t in decisions:
+            window = x[t - lookback + 1:t + 1]
+            target = allocator(window, w)
+            if target_vol is not None:
+                vol = np.sqrt(target @ np.cov(window, rowvar=False) @ target * 252.0)
+                target = target * min(target_vol / vol, max_leverage)
+            pending[t + lag] = target
+        if t in pending:
+            costs[t] = np.abs(pending[t] - w) @ cost
+            w = pending[t]
+        held[t] = w
+    return held, gross, costs
+
+
+@pytest.mark.parametrize("lag", [0, 1, 30])                                   # 30 days: decisions overlap
+@pytest.mark.parametrize("target_vol", [None, 0.15])
+def test_matches_the_daily_recursion(lag, target_vol):
+    r = returns(n=500, seed=4)
+    cost = np.array([1e-4, 5e-4, 2e-4])
+
+    def allocator(window, current):                                          # long-short, depends on the drifted weights
+        return np.sign(window.mean(axis=0)) * np.array([0.6, 0.5, 0.4]) + 0.25 * current
+
+    out = rb.walk_forward_allocation(r, allocator, lookback=60, lag=lag, cost=cost, target_vol=target_vol, max_leverage=3.0)
+    held, gross, costs = day_by_day(r, allocator, 60, lag, cost, target_vol, 3.0)
+    np.testing.assert_allclose(out["weights"], held, atol=1e-13)
+    np.testing.assert_allclose(out["daily"]["gross"], gross, atol=1e-15)
+    np.testing.assert_allclose(out["daily"]["costs"], costs, atol=1e-16)
+    np.testing.assert_allclose(out["daily"]["leverage"], np.abs(held).sum(axis=1), atol=1e-13)
+
+
+def test_first_decision_needs_a_full_window():
+    r = returns(n=120, seed=5)
+    month_ends = r.index.get_indexer(rb.rebalance_dates(r.index))
+    for lookback, first in ((month_ends[1] + 1, month_ends[1]), (month_ends[1] + 2, month_ends[2])):
+        sizes = []
+        out = rb.walk_forward_allocation(r, lambda x, w: sizes.append(len(x)) or np.full(3, 1.0 / 3.0), lookback=lookback)
+        assert out["targets"].index[0] == r.index[first] and set(sizes) == {lookback}

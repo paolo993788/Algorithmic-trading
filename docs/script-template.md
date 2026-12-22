@@ -1,9 +1,13 @@
 # Project README template
 
-Copy the template below into `scripts/<project_name>/README.md` and replace every placeholder. Remove any section that does not apply.
+<div align="justify">
+
+Copy the template below into `scripts/<project_name>/README.md` and replace every placeholder. Remove any section that does not apply. The text is justified as described in the [publishing workflow](publishing.md#documents).
 
 ````markdown
 # Project title
+
+<div align="justify">
 
 One or two sentences describing what the project does and why it is useful.
 
@@ -23,13 +27,13 @@ python scripts/<project_name>/main.py --input data/examples/<file>
 ## Inputs
 
 | Name | Format | Description |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `<input>` | CSV | Content of the input and units of measure. |
 
 ## Outputs
 
 | File | Description |
-| --- | --- |
+| :--- | :--- |
 | `outputs/<project_name>/<file>` | Content of the output. |
 
 ## Method
@@ -43,4 +47,8 @@ Reference implementations, analytical cases and look-ahead checks used to valida
 ## References
 
 Sources for methods, data (with license) and any reused code.
+
+</div>
 ````
+
+</div>

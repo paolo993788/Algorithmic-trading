@@ -14,6 +14,7 @@
 // where u are the positions held after the close of each day.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -32,51 +33,90 @@ struct PairsResult {
     int n_stops = 0;
 };
 
+// The trading rules above: `decide` is called at every close with a valid signal and updates the position.
+class PairsRules {
+public:
+    double units_y = 0.0, units_x = 0.0;
+    int n_trades = 0, n_stops = 0;
+
+    PairsRules(double entry, double exit, double stop)
+        : entry_(entry), exit_(exit), stop_(stop > 0.0 ? stop : std::numeric_limits<double>::infinity()) {
+        if (!(entry > 0.0) || !(exit < entry)) throw std::invalid_argument("need entry > 0 and exit < entry");
+        if (stop_ <= entry) throw std::invalid_argument("stop must exceed entry (or be <= 0 to disable it)");
+    }
+
+    void decide(double z, double hedge) {
+        if (blocked_ && std::abs(z) < entry_) blocked_ = false;
+        if (units_y == 0.0) {
+            if (blocked_ || !(std::abs(z) > entry_)) return;
+            units_y = z > 0.0 ? -1.0 : 1.0;
+            units_x = -units_y * hedge;
+            ++n_trades;
+            return;
+        }
+        const double against = -units_y * z;  // z-score in the direction of a loss
+        const bool stopped = against >= stop_;
+        if (!stopped && against > exit_) return;
+        units_y = units_x = 0.0;
+        blocked_ = stopped;
+        n_stops += stopped ? 1 : 0;
+    }
+
+private:
+    double entry_, exit_, stop_;
+    bool blocked_ = false;  // after a stop-loss, until |z| is back below the entry level
+};
+
+namespace detail {
+
+inline void check_pairs_args(std::size_t n, std::size_t nx, double cost_per_unit, int lag) {
+    if (nx != n) throw std::invalid_argument("inputs must have equal length");
+    if (lag < 0 || !(cost_per_unit >= 0.0)) throw std::invalid_argument("need lag >= 0 and cost >= 0");
+}
+
+// One pass over the days: the position held after the close of t is the one decided at t - lag. Writes the P&L and
+// calls held(t, rules) after each close.
+template <class Fn>
+void run_pairs(const std::vector<double>& y, const std::vector<double>& x, const std::vector<double>& z,
+               const std::vector<double>& hedge, double cost_per_unit, int lag, std::size_t start, PairsRules& rules,
+               double* pnl, Fn&& held) {
+    const std::size_t n = y.size(), delay = static_cast<std::size_t>(lag);
+    const auto decide = [&](std::size_t s) {
+        if (s >= start && std::isfinite(z[s]) && std::isfinite(hedge[s])) rules.decide(z[s], hedge[s]);
+    };
+    for (std::size_t t = 0; t < n; ++t) {
+        const double uy = rules.units_y, ux = rules.units_x;  // held since the previous close
+        if (t >= delay) decide(t - delay);
+        pnl[t] = 0.0;
+        if (t > 0) {
+            const double carry = uy * (y[t] - y[t - 1]) + ux * (x[t] - x[t - 1]);
+            pnl[t] = carry - cost_per_unit * (std::abs(rules.units_y - uy) + std::abs(rules.units_x - ux));
+        }
+        held(t, rules);
+    }
+    for (std::size_t s = n - std::min(n, delay); s < n; ++s) decide(s);  // decided, not executed before the last day
+}
+
+}  // namespace detail
+
 inline PairsResult pairs_backtest(const std::vector<double>& y, const std::vector<double>& x, const std::vector<double>& z,
                                   const std::vector<double>& hedge, double entry, double exit, double stop,
                                   double cost_per_unit, int lag, std::size_t start) {
     const std::size_t n = y.size();
-    if (x.size() != n || z.size() != n || hedge.size() != n) throw std::invalid_argument("inputs must have equal length");
-    if (!(entry > 0.0) || exit >= entry || lag < 0 || cost_per_unit < 0.0)
-        throw std::invalid_argument("need entry > 0, exit < entry, lag >= 0 and cost >= 0");
-    const double stop_level = stop > 0.0 ? stop : std::numeric_limits<double>::infinity();
-    if (stop_level <= entry) throw std::invalid_argument("stop must exceed entry (or be <= 0 to disable it)");
-
+    detail::check_pairs_args(n, x.size(), cost_per_unit, lag);
+    if (z.size() != n || hedge.size() != n) throw std::invalid_argument("inputs must have equal length");
+    PairsRules rules(entry, exit, stop);
     PairsResult res;
-    std::vector<double> want_y(n, 0.0), want_x(n, 0.0);
-    int pos = 0;
-    bool blocked = false;
-    double uy = 0.0, ux = 0.0;
-    for (std::size_t t = 0; t < n; ++t) {
-        if (t >= start && std::isfinite(z[t]) && std::isfinite(hedge[t])) {
-            const double zt = z[t];
-            if (blocked && std::abs(zt) < entry) blocked = false;
-            if (pos == 0) {
-                if (!blocked && zt > entry) { pos = -1; uy = -1.0; ux = hedge[t]; ++res.n_trades; }
-                else if (!blocked && zt < -entry) { pos = 1; uy = 1.0; ux = -hedge[t]; ++res.n_trades; }
-            } else if (pos == 1) {
-                if (zt <= -stop_level) { pos = 0; uy = ux = 0.0; blocked = true; ++res.n_stops; }
-                else if (zt >= -exit) { pos = 0; uy = ux = 0.0; }
-            } else {
-                if (zt >= stop_level) { pos = 0; uy = ux = 0.0; blocked = true; ++res.n_stops; }
-                else if (zt <= exit) { pos = 0; uy = ux = 0.0; }
-            }
-        }
-        want_y[t] = uy;
-        want_x[t] = ux;
-    }
-    res.units_y.assign(n, 0.0);
-    res.units_x.assign(n, 0.0);
-    for (std::size_t t = static_cast<std::size_t>(lag); t < n; ++t) {
-        res.units_y[t] = want_y[t - lag];
-        res.units_x[t] = want_x[t - lag];
-    }
-    res.pnl.assign(n, 0.0);
-    for (std::size_t t = 1; t < n; ++t) {
-        const double carry = res.units_y[t - 1] * (y[t] - y[t - 1]) + res.units_x[t - 1] * (x[t] - x[t - 1]);
-        const double traded = std::abs(res.units_y[t] - res.units_y[t - 1]) + std::abs(res.units_x[t] - res.units_x[t - 1]);
-        res.pnl[t] = carry - cost_per_unit * traded;
-    }
+    res.pnl.resize(n);
+    res.units_y.resize(n);
+    res.units_x.resize(n);
+    detail::run_pairs(y, x, z, hedge, cost_per_unit, lag, start, rules, res.pnl.data(),
+                      [&](std::size_t t, const PairsRules& r) {
+                          res.units_y[t] = r.units_y;
+                          res.units_x[t] = r.units_x;
+                      });
+    res.n_trades = rules.n_trades;
+    res.n_stops = rules.n_stops;
     return res;
 }
 
@@ -91,17 +131,18 @@ inline void kalman_signal(const KalmanResult& k, std::vector<double>& z, std::ve
 
 struct PairsGrid {
     std::size_t n_obs = 0, n_configs = 0;
-    std::vector<double> pnl;     // (time, config), row-major
-    std::vector<double> config;  // (config, [delta, entry, exit])
+    std::vector<double> pnl;     // (config, time), row-major: one contiguous series per configuration
+    std::vector<double> config;  // (config, [delta, entry, exit]), row-major
     std::vector<int> n_trades;
 };
 
-// Every combination of delta x entry x exit (skipping exit >= entry), with the
-// Kalman filter run once per delta. Configurations are evaluated in parallel.
+// Every combination of delta x entry x exit (skipping exit >= entry), with the Kalman filter run once per delta.
+// Configurations are evaluated in parallel.
 inline PairsGrid pairs_grid(const std::vector<double>& y, const std::vector<double>& x, const std::vector<double>& deltas,
                             double obs_var, const std::vector<double>& entries, const std::vector<double>& exits,
                             double stop, double cost_per_unit, int lag, std::size_t start, int n_threads = 0) {
     const std::size_t n = y.size();
+    detail::check_pairs_args(n, x.size(), cost_per_unit, lag);
     std::vector<std::vector<double>> zs(deltas.size()), hedges(deltas.size());
     parallel_for(deltas.size(), n_threads, [&](std::size_t d) {
         const KalmanResult k = kalman_regression(y, x, deltas[d], obs_var);
@@ -109,21 +150,19 @@ inline PairsGrid pairs_grid(const std::vector<double>& y, const std::vector<doub
     });
     PairsGrid grid;
     grid.n_obs = n;
-    struct Cfg { std::size_t d; double entry, exit; };
-    std::vector<Cfg> cfgs;
-    for (std::size_t d = 0; d < deltas.size(); ++d)
-        for (double en : entries)
-            for (double ex : exits)
-                if (ex < en) cfgs.push_back({d, en, ex});
-    grid.n_configs = cfgs.size();
-    grid.pnl.assign(n * cfgs.size(), 0.0);
-    grid.n_trades.assign(cfgs.size(), 0);
-    for (const Cfg& c : cfgs) grid.config.insert(grid.config.end(), {deltas[c.d], c.entry, c.exit});
-    parallel_for(cfgs.size(), n_threads, [&](std::size_t j) {
-        const Cfg& c = cfgs[j];
-        const PairsResult r = pairs_backtest(y, x, zs[c.d], hedges[c.d], c.entry, c.exit, stop, cost_per_unit, lag, start);
-        for (std::size_t t = 0; t < n; ++t) grid.pnl[t * cfgs.size() + j] = r.pnl[t];
-        grid.n_trades[j] = r.n_trades;
+    for (double delta : deltas)
+        for (double entry : entries)
+            for (double exit : exits)
+                if (exit < entry) grid.config.insert(grid.config.end(), {delta, entry, exit});
+    grid.n_configs = grid.config.size() / 3;
+    grid.pnl.resize(grid.n_configs * n);
+    grid.n_trades.resize(grid.n_configs);
+    const std::size_t per_delta = deltas.empty() ? 0 : grid.n_configs / deltas.size();
+    parallel_for(grid.n_configs, n_threads, [&](std::size_t j) {
+        PairsRules rules(grid.config[3 * j + 1], grid.config[3 * j + 2], stop);
+        detail::run_pairs(y, x, zs[j / per_delta], hedges[j / per_delta], cost_per_unit, lag, start, rules,
+                          grid.pnl.data() + j * n, [](std::size_t, const PairsRules&) {});
+        grid.n_trades[j] = rules.n_trades;
     });
     return grid;
 }

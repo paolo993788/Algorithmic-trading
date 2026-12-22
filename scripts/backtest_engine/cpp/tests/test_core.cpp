@@ -238,11 +238,53 @@ void test_kalman_missing_observation_and_arguments() {
     CHECK(throws_invalid_argument([&] { bt::kalman_regression(y, std::vector<double>(n - 1), 1e-4, 1.0); }));
 }
 
+void test_kalman_likelihood_and_its_derivatives() {
+    const std::size_t n = 400, burn_in = 15;
+    const std::vector<double> x = normals(n, 23, 1.5), noise = normals(n, 24, 0.6);
+    std::vector<double> y(n);
+    for (std::size_t t = 0; t < n; ++t) y[t] = 0.5 + (1.0 + 0.003 * static_cast<double>(t)) * x[t] + noise[t];
+    y[60] = std::numeric_limits<double>::quiet_NaN();
+    const double point[2] = {std::log(2e-4), std::log(0.4)}, h = 1e-4;
+    const auto filter = [&](double log_q, double log_obs_var) {
+        const double q = std::exp(log_q);
+        return bt::kalman_regression(y, x, q / (1.0 + q), std::exp(log_obs_var), 1e4, burn_in);
+    };
+    const bt::KalmanLikelihood k = bt::kalman_likelihood(y, x, point[0], point[1], 1e4, burn_in);
+    const bt::KalmanResult at = filter(point[0], point[1]);
+    CHECK_CLOSE(k.loglik, at.loglik, 1e-10 * std::abs(at.loglik));
+    // Central differences of the filter: the gradient, and the information from the derivatives of the forecast errors
+    // and of their variances.
+    const bt::KalmanResult up[2] = {filter(point[0] + h, point[1]), filter(point[0], point[1] + h)};
+    const bt::KalmanResult down[2] = {filter(point[0] - h, point[1]), filter(point[0], point[1] - h)};
+    double information[2][2] = {{0.0, 0.0}, {0.0, 0.0}};
+    for (std::size_t t = burn_in; t < n; ++t) {
+        if (!std::isfinite(at.error[t])) continue;
+        double dS[2], de[2];
+        for (int i = 0; i < 2; ++i) {
+            dS[i] = (up[i].error_var[t] - down[i].error_var[t]) / (2.0 * h);
+            de[i] = (up[i].error[t] - down[i].error[t]) / (2.0 * h);
+        }
+        const double S = at.error_var[t];
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) information[i][j] += dS[i] * dS[j] / (2.0 * S * S) + de[i] * de[j] / S;
+    }
+    for (int i = 0; i < 2; ++i) CHECK_CLOSE(k.gradient[i], (up[i].loglik - down[i].loglik) / (2.0 * h), 1e-5 * (1.0 + std::abs(k.gradient[i])));
+    CHECK_CLOSE(k.information[0], information[0][0], 1e-6 * information[0][0]);
+    CHECK_CLOSE(k.information[1], information[0][1], 1e-6 * std::abs(information[0][1]));
+    CHECK_CLOSE(k.information[2], information[1][1], 1e-6 * information[1][1]);
+    CHECK(k.information[0] * k.information[2] > k.information[1] * k.information[1]);  // positive definite
+    const double inf = std::numeric_limits<double>::infinity();
+    CHECK(throws_invalid_argument([&] { bt::kalman_likelihood(y, x, -inf, 0.0); }));
+    CHECK(throws_invalid_argument([&] { bt::kalman_likelihood(y, x, 0.0, inf); }));
+    CHECK(throws_invalid_argument([&] { bt::kalman_likelihood(y, std::vector<double>(n - 1), 0.0, 0.0); }));
+}
+
 // ------------------------------------------------------------------------------------------------ pairs backtest
 
 void test_pairs_rules_lag_and_accounting() {
-    // z: flat, enter short, hold, exit, enter long, stop-loss, blocked, unblocked, enter long, exit.
-    const std::vector<double> z = {0.0, 2.5, 1.0, 0.4, -2.2, -4.5, -3.0, -1.0, -2.1, 0.0};
+    // z: flat at the entry level, enter short, hold, exit at the exit level, enter long, stop-loss at the stop level,
+    // blocked, unblocked, enter long, exit.
+    const std::vector<double> z = {2.0, 2.5, 1.0, 0.5, -2.2, -4.0, -3.0, -1.0, -2.1, 0.0};
     const std::size_t n = z.size();
     const std::vector<double> hedge(n, 0.5);
     std::vector<double> y(n), x(n);
@@ -261,6 +303,7 @@ void test_pairs_rules_lag_and_accounting() {
     const double cost = 0.03;
     const bt::PairsResult r2 = bt::pairs_backtest(y, x, z, hedge, 2.0, 0.5, 4.0, cost, 2, 0);
     for (std::size_t t = 0; t < n; ++t) CHECK(r2.units_y[t] == (t >= 2 ? r0.units_y[t - 2] : 0.0));
+    CHECK(r2.n_trades == 3 && r2.n_stops == 1);  // the last entry is decided too late to be executed
     for (std::size_t t = 1; t < n; ++t) {
         const double carry = r2.units_y[t - 1] * (y[t] - y[t - 1]) + r2.units_x[t - 1] * (x[t] - x[t - 1]);
         const double traded = std::abs(r2.units_y[t] - r2.units_y[t - 1]) + std::abs(r2.units_x[t] - r2.units_x[t - 1]);
@@ -268,6 +311,29 @@ void test_pairs_rules_lag_and_accounting() {
     }
     CHECK(throws_invalid_argument([&] { bt::pairs_backtest(y, x, z, hedge, 2.0, 2.0, 4.0, 0.0, 0, 0); }));
     CHECK(throws_invalid_argument([&] { bt::pairs_backtest(y, x, z, hedge, 2.0, 0.5, 1.5, 0.0, 0, 0); }));
+}
+
+void test_pairs_grid_equals_single_backtests() {
+    const std::size_t n = 700, start = 40;
+    std::vector<double> y = normals(n, 25), x = normals(n, 26);
+    for (std::size_t t = 1; t < n; ++t) {
+        y[t] += y[t - 1];
+        x[t] += x[t - 1];
+    }
+    const std::vector<double> deltas = {1e-5, 1e-3}, entries = {1.0, 1.5}, exits = {0.0, 0.5, 1.2};
+    const bt::PairsGrid g1 = bt::pairs_grid(y, x, deltas, 0.5, entries, exits, 3.0, 0.02, 2, start, 1);
+    const bt::PairsGrid g4 = bt::pairs_grid(y, x, deltas, 0.5, entries, exits, 3.0, 0.02, 2, start, 4);
+    CHECK(g1.pnl == g4.pnl && g1.n_trades == g4.n_trades && g1.config == g4.config);
+    CHECK(g1.n_configs == 10 && g1.n_obs == n);  // an exit level above the entry level is skipped
+    for (std::size_t j = 0; j < g1.n_configs; ++j) {
+        const bt::KalmanResult k = bt::kalman_regression(y, x, g1.config[3 * j], 0.5);
+        std::vector<double> z(n);
+        for (std::size_t t = 0; t < n; ++t) z[t] = k.error[t] / std::sqrt(k.error_var[t]);
+        const bt::PairsResult one =
+            bt::pairs_backtest(y, x, z, k.beta_filt, g1.config[3 * j + 1], g1.config[3 * j + 2], 3.0, 0.02, 2, start);
+        CHECK(std::equal(one.pnl.begin(), one.pnl.end(), g1.pnl.begin() + static_cast<std::ptrdiff_t>(j * n)));
+        CHECK(one.n_trades == g1.n_trades[j] && one.n_trades > 0);
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ momentum
@@ -313,13 +379,17 @@ void test_momentum_accounting_lag_and_grid() {
     // The grid equals the single backtests and does not depend on the thread count.
     const std::vector<int> lookbacks = {20, 60, 120};
     const std::vector<double> coms = {10.0, 30.0};
-    const bt::MomentumGrid g1 = bt::tsmom_grid(p, n, k, lookbacks, coms, 0.4, max_lev, cost, 1, 252.0, 1);
-    const bt::MomentumGrid g4 = bt::tsmom_grid(p, n, k, lookbacks, coms, 0.4, max_lev, cost, 1, 252.0, 4);
-    CHECK(g1.returns == g4.returns);
-    const bt::MomentumResult single = bt::tsmom_backtest(p, n, k, 120, 10.0, 0.4, max_lev, cost, 1, 252.0);
-    bool same = true;
-    for (std::size_t t = 0; t < n; ++t) same = same && g1.returns[t * g1.n_configs + 4] == single.returns[t];
-    CHECK(same);
+    for (int lag : {0, 1, 3, 300}) {  // the grid works on spans of 256 days: lags shorter and longer than a span
+        const bt::MomentumGrid g1 = bt::tsmom_grid(p, n, k, lookbacks, coms, 0.4, max_lev, cost, lag, 252.0, 1);
+        const bt::MomentumGrid g4 = bt::tsmom_grid(p, n, k, lookbacks, coms, 0.4, max_lev, cost, lag, 252.0, 4);
+        CHECK(g1.returns == g4.returns);
+        CHECK(g1.n_configs == 6 && g1.config[2 * 4] == 120.0 && g1.config[2 * 4 + 1] == 10.0);
+        for (std::size_t j = 0; j < g1.n_configs; ++j) {
+            const bt::MomentumResult one = bt::tsmom_backtest(p, n, k, static_cast<int>(g1.config[2 * j]), g1.config[2 * j + 1],
+                                                              0.4, max_lev, cost, lag, 252.0);
+            CHECK(std::equal(one.returns.begin(), one.returns.end(), g1.returns.begin() + static_cast<std::ptrdiff_t>(j * n)));
+        }
+    }
     CHECK(throws_invalid_argument([&] { bt::tsmom_backtest(p, n, k, 0, 20.0, 0.4, max_lev, cost, 1, 252.0); }));
     CHECK(throws_invalid_argument([&] { bt::tsmom_backtest(p, n - 1, k, 60, 20.0, 0.4, max_lev, cost, 1, 252.0); }));
 }
@@ -327,24 +397,23 @@ void test_momentum_accounting_lag_and_grid() {
 
 // ------------------------------------------------------------------------------------------------ bar engine
 
-bt::BarOrders empty_orders(std::size_t n) {
-    bt::BarOrders o;
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    o.long_type.assign(n, 0);
-    o.short_type.assign(n, 0);
-    o.long_price.assign(n, nan);
-    o.short_price.assign(n, nan);
-    o.long_qty.assign(n, 1);
-    o.short_qty.assign(n, 1);
-    o.long_stop.assign(n, nan);
-    o.long_target.assign(n, nan);
-    o.short_stop.assign(n, nan);
-    o.short_target.assign(n, nan);
-    o.long_stop_offset.assign(n, nan);
-    o.short_stop_offset.assign(n, nan);
-    o.long_exit.assign(n, 0);
-    o.short_exit.assign(n, 0);
-    return o;
+void test_momentum_signal_at_the_edges() {
+    // Asset 0 alternates between two prices: its trend over two days is zero. Asset 1 grows, with a missing price on
+    // day 8. The leverage cap of 2 binds, so that an asset with a trend has weight 2 / N_t.
+    const std::size_t n = 14;
+    std::vector<double> p(2 * n);
+    for (std::size_t t = 0; t < n; ++t) {
+        p[2 * t] = t % 2 == 0 ? 100.0 : 101.0;
+        p[2 * t + 1] = 50.0 + static_cast<double>(t);
+    }
+    p[2 * 8 + 1] = std::numeric_limits<double>::quiet_NaN();
+    const bt::MomentumResult r = bt::tsmom_backtest(p, n, 2, 2, 2.0, 100.0, 2.0, 0.0, 0, 252.0, true);
+    for (std::size_t t = 0; t < n; ++t) {
+        const bool early = t < 4;              // 2 com = 4 returns are needed
+        const bool gap = t >= 8 && t <= 10;    // no price, then no return, then no price two days before
+        CHECK(r.weights[2 * t] == 0.0);
+        CHECK_CLOSE(r.weights[2 * t + 1], early || gap ? 0.0 : 1.0, 1e-15);
+    }
 }
 
 void test_bar_fill_rules_and_accounting() {
@@ -357,7 +426,7 @@ void test_bar_fill_rules_and_accounting() {
     inst.commission = 2.0;
     inst.slippage_ticks = 1.0;
     // Market entry at the open with slippage; open closer to the high (101 -> 103 is 2, 101 -> 97 is 4): the target fills first.
-    bt::BarOrders o = empty_orders(3);
+    bt::BarPlan o(3);
     o.long_type[0] = bt::kMarket;
     o.long_stop[0] = 98.0;
     o.long_target[0] = 102.0;
@@ -386,7 +455,7 @@ void test_bar_fill_rules_and_accounting() {
     CHECK(r.trades[0].exit_reason == bt::kExitTarget && r.trades[0].exit_bar == 1);
     inst.limit_on_touch = false;
     // Stop entry at its price; gapped beyond -> the open; not reached -> no trade.
-    o = empty_orders(3);
+    o = bt::BarPlan(3);
     o.short_type[0] = bt::kStop;
     o.short_price[0] = 99.0;
     r = bt::bar_backtest(open, high, low, close, session, o, inst);
@@ -399,7 +468,7 @@ void test_bar_fill_rules_and_accounting() {
     r = bt::bar_backtest(open, high, low, close, session, o, inst);
     CHECK(r.trades.empty());
     // Limit entry: through (strict) versus touch.
-    o = empty_orders(3);
+    o = bt::BarPlan(3);
     o.long_type[0] = bt::kLimit;
     o.long_price[0] = 97.0;
     r = bt::bar_backtest(open, high, low, close, session, o, inst);
@@ -410,7 +479,7 @@ void test_bar_fill_rules_and_accounting() {
     CHECK_CLOSE(r.trades[0].entry_price, 97.0, 1e-12);  // no slippage on limit fills
     inst.limit_on_touch = false;
     // Session close and market exits; the exit order of one side does not close the other.
-    o = empty_orders(3);
+    o = bt::BarPlan(3);
     o.short_type[0] = bt::kMarket;
     o.long_exit[1] = 1;
     inst.exit_on_session_close = true;
@@ -440,7 +509,7 @@ void test_bar_fill_rules_and_accounting() {
         level = c2[t];
         s2[t] = static_cast<std::int64_t>(t / 5);
     }
-    bt::BarOrders o3 = empty_orders(n);
+    bt::BarPlan o3(n);
     for (std::size_t t = 0; t < n; ++t) {
         o3.long_type[t] = static_cast<int>(rng.uniform() * 4.0);
         o3.short_type[t] = static_cast<int>(rng.uniform() * 4.0);
@@ -475,43 +544,90 @@ void test_bar_fill_rules_and_accounting() {
     CHECK_CLOSE(commissions, 2.0 * 2.0 * contracts_traded, 1e-9);
     CHECK(big.position.back() == 0);
     // The parallel grid equals the single runs and does not depend on the thread count.
-    std::vector<bt::BarOrders> plans = {o3, o3, empty_orders(n)};
-    plans[1].long_stop_offset.assign(n, 1.0);
-    const std::vector<bt::BarResult> g1 = bt::bar_backtest_many(o2, h2, l2, c2, s2, plans, inst, 1);
-    const std::vector<bt::BarResult> g4 = bt::bar_backtest_many(o2, h2, l2, c2, s2, plans, inst, 4);
-    CHECK(g1.size() == 3 && g1[0].pnl == big.pnl && g1[1].pnl == g4[1].pnl && g1[2].trades.empty());
-    CHECK(g1[1].trades.size() == g4[1].trades.size() && g1[1].pnl != g1[0].pnl);
+    bt::BarPlan tight = o3;
+    tight.long_stop_offset.assign(n, 1.0);
+    const bt::BarPlan idle(n);
+    const std::vector<bt::BarOrders> plans = {o3, tight, idle};
+    const bt::BarGrid g1 = bt::bar_backtest_many(o2, h2, l2, c2, s2, plans, inst, 1);
+    const bt::BarGrid g4 = bt::bar_backtest_many(o2, h2, l2, c2, s2, plans, inst, 4);
+    CHECK(g1.n_plans == 3 && g1.n_bars == n && g1.pnl == g4.pnl && g1.n_trades == g4.n_trades);
+    for (std::size_t j = 0; j < plans.size(); ++j) {
+        const bt::BarResult one = bt::bar_backtest(o2, h2, l2, c2, s2, plans[j], inst);
+        CHECK(std::equal(one.pnl.begin(), one.pnl.end(), g1.pnl.begin() + static_cast<std::ptrdiff_t>(j * n)));
+        CHECK(static_cast<std::size_t>(g1.n_trades[j]) == one.trades.size());
+    }
+    CHECK(g1.n_trades[2] == 0 && g1.n_trades[1] != g1.n_trades[0]);
+    // Bars in which no order can be filled skip the full simulation. Limit orders placed exactly at the extremes of the next
+    // bar, which a touch does not fill, force every bar through it and must not change anything.
+    for (double activity : {0.02, 0.2}) {
+        bt::BarPlan sparse = o3;
+        for (std::size_t t = 0; t < n; ++t) {
+            if (rng.uniform() > activity) sparse.long_type[t] = bt::kNone;
+            if (rng.uniform() > activity) sparse.short_type[t] = bt::kNone;
+            if (rng.uniform() > activity) sparse.long_exit[t] = sparse.short_exit[t] = 0;
+        }
+        sparse.long_stop.assign(n, std::numeric_limits<double>::quiet_NaN());
+        bt::BarPlan forced = sparse;
+        for (std::size_t t = 0; t + 1 < n; ++t) {
+            if (sparse.long_type[t] == bt::kNone) {
+                forced.long_type[t] = bt::kLimit;
+                forced.long_price[t] = l2[t + 1];
+            }
+            if (sparse.short_type[t] == bt::kNone) {
+                forced.short_type[t] = bt::kLimit;
+                forced.short_price[t] = h2[t + 1];
+            }
+        }
+        inst.exit_on_session_close = activity > 0.1;
+        const bt::BarResult quick = bt::bar_backtest(o2, h2, l2, c2, s2, sparse, inst);
+        const bt::BarResult full = bt::bar_backtest(o2, h2, l2, c2, s2, forced, inst);
+        CHECK(quick.trades.size() > 20 && quick.trades.size() == full.trades.size());
+        CHECK(quick.pnl == full.pnl && quick.position == full.position && quick.n_fills == full.n_fills);
+        bool same = true;
+        for (std::size_t i = 0; i < quick.trades.size(); ++i) {
+            const bt::BarTrade &a = quick.trades[i], &b = full.trades[i];
+            same = same && a.entry_bar == b.entry_bar && a.exit_bar == b.exit_bar && a.exit_price == b.exit_price &&
+                   a.mae == b.mae && a.mfe == b.mfe && a.exit_reason == b.exit_reason;
+        }
+        CHECK(same);
+    }
     // Argument validation.
-    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, std::vector<double>{100, 100}, session, empty_orders(3), inst); }));
+    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, std::vector<double>{100, 100}, session, bt::BarPlan(3), inst); }));
     std::vector<double> bad_high = {101, 100.5, 101};  // below the open of bar 1
-    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, bad_high, low, close, session, empty_orders(3), inst); }));
-    bt::BarOrders bad = empty_orders(3);
+    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, bad_high, low, close, session, bt::BarPlan(3), inst); }));
+    bt::BarPlan bad(3);
     bad.long_type[0] = bt::kStop;  // no price
     CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, close, session, bad, inst); }));
-    bad = empty_orders(3);
+    bad = bt::BarPlan(3);
     bad.long_type[0] = bt::kMarket;
     bad.long_qty[0] = 0;
     CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, close, session, bad, inst); }));
     bt::BarInstrument bad_inst;
     bad_inst.slippage_ticks = 1.0;  // without a tick size
-    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, close, session, empty_orders(3), bad_inst); }));
+    CHECK(throws_invalid_argument([&] { bt::bar_backtest(open, high, low, close, session, bt::BarPlan(3), bad_inst); }));
 }
 
 // ------------------------------------------------------------------------------------------------ bootstrap, CSCV
 
 void test_stationary_bootstrap() {
-    const std::size_t n = 300, k = 4;
+    // Replicate b is the mean of the rows drawn by stream (seed, b), whatever the length of the blocks, the number of
+    // replicates (computed 32 at a time) and the number of series (8 at a time).
+    const std::size_t n = 300, k = 11;
     const std::vector<double> x = normals(n * k, 41);
-    const auto m1 = bt::stationary_bootstrap_means(x, n, k, 5.0, 200, 9, 1);
-    const auto m4 = bt::stationary_bootstrap_means(x, n, k, 5.0, 200, 9, 4);
-    CHECK(m1 == m4);  // bitwise identical for any thread count
-    // Replicate b is the mean of the rows drawn by stream (seed, b), accumulated in time order.
-    for (std::uint64_t b : {0ULL, 17ULL, 199ULL}) {
-        const auto idx = bt::stationary_bootstrap_indices(n, 5.0, 9, b, n);
-        for (std::size_t j = 0; j < k; ++j) {
-            double s = 0.0;
-            for (std::size_t i : idx) s += x[i * k + j];
-            CHECK(s / static_cast<double>(n) == m1[b * k + j]);
+    for (double mean_block : {1.0, 5.0, 80.0, 1e15}) {
+        const auto m1 = bt::stationary_bootstrap_means(x, n, k, mean_block, 75, 9, 1);
+        const auto m4 = bt::stationary_bootstrap_means(x, n, k, mean_block, 75, 9, 4);
+        CHECK(m1 == m4);  // bitwise identical for any thread count
+        const auto fewer = bt::stationary_bootstrap_means(x, n, k, mean_block, 33, 9, 2);
+        CHECK(std::equal(fewer.begin(), fewer.end(), m1.begin()));
+        for (std::uint64_t b = 0; b < 75; ++b) {
+            const auto idx = bt::stationary_bootstrap_indices(n, mean_block, 9, b, n);
+            CHECK(idx.size() == n && *std::max_element(idx.begin(), idx.end()) < n);
+            for (std::size_t j = 0; j < k; ++j) {
+                double s = 0.0;
+                for (std::size_t i : idx) s += x[i * k + j];
+                CHECK_CLOSE(m1[b * k + j], s / static_cast<double>(n), 1e-14);
+            }
         }
     }
     // Blocks start with probability 1 / mean_block (a restart at the next index is indistinguishable).
@@ -545,6 +661,9 @@ void test_stationary_bootstrap() {
     const double sample = bt::sharpe_from_moments(sum, sq, static_cast<double>(r.size())) * std::sqrt(252.0);
     CHECK_CLOSE(mean_boot, sample, 0.15 * std::abs(sample) + 0.1);
     CHECK(throws_invalid_argument([&] { bt::stationary_bootstrap_means(x, n, k, 0.5, 10, 1); }));
+    std::vector<double> with_gap = x;
+    with_gap[5] = std::numeric_limits<double>::quiet_NaN();
+    CHECK(throws_invalid_argument([&] { bt::stationary_bootstrap_means(with_gap, n, k, 5.0, 10, 1); }));
     CHECK(throws_invalid_argument([&] { bt::stationary_bootstrap_indices(1, 5.0, 1, 0, 10); }));
 }
 
@@ -577,6 +696,55 @@ void test_sharpe_and_cscv() {
     CHECK(throws_invalid_argument([&] { bt::cscv(ret, n, 1, 8); }));
 }
 
+void test_cscv_matches_its_definition() {
+    // Strategies that never trade (0), trade in the last two blocks only (1) and are identical (2 and 3): ties in and out
+    // of sample. The observations do not fill the blocks, so that the oldest ones are dropped.
+    const std::size_t n = 125, k = 6, S = 6, block = n / S, offset = n - S * block;
+    std::vector<double> ret = normals(n * k, 52, 0.01);
+    for (std::size_t t = 0; t < n; ++t) {
+        ret[t * k] = 0.0;
+        if (t < offset + 4 * block) ret[t * k + 1] = 0.0;
+        ret[t * k + 3] = ret[t * k + 2];
+    }
+    const bt::CscvResult c = bt::cscv(ret, n, k, static_cast<int>(S), 2);
+    CHECK(c.n_combinations == 20);
+    // Sharpe ratio of a strategy over the blocks of `mask`, from the definition in two passes.
+    const auto sharpe = [&](unsigned mask, std::size_t j) {
+        std::vector<double> r;
+        for (std::size_t s = 0; s < S; ++s)
+            for (std::size_t t = offset + s * block; t < offset + (s + 1) * block; ++t)
+                if (mask >> s & 1u) r.push_back(ret[t * k + j]);
+        double mean = 0.0, var = 0.0;
+        for (double v : r) mean += v / static_cast<double>(r.size());
+        for (double v : r) var += (v - mean) * (v - mean) / static_cast<double>(r.size() - 1);
+        return var > 0.0 ? mean / std::sqrt(var) : 0.0;
+    };
+    std::size_t combination = 0, overfit = 0;
+    for (unsigned mask = 0; mask < 1u << S; ++mask) {
+        int size = 0;
+        for (std::size_t s = 0; s < S; ++s) size += mask >> s & 1u ? 1 : 0;
+        if (size != static_cast<int>(S / 2)) continue;
+        std::size_t star = 0;
+        for (std::size_t j = 1; j < k; ++j)
+            if (sharpe(mask, j) > sharpe(mask, star)) star = j;
+        const unsigned rest = ~mask & ((1u << S) - 1u);
+        double rank = 1.0;
+        for (std::size_t j = 0; j < k; ++j) {
+            if (j == star) continue;
+            rank += sharpe(rest, j) < sharpe(rest, star) ? 1.0 : (sharpe(rest, j) == sharpe(rest, star) ? 0.5 : 0.0);
+        }
+        const double w = rank / static_cast<double>(k + 1);
+        CHECK(c.best[combination] == static_cast<int>(star));
+        CHECK_CLOSE(c.logit[combination], std::log(w / (1.0 - w)), 1e-12);
+        CHECK_CLOSE(c.is_sharpe[combination], sharpe(mask, star), 1e-12);
+        CHECK_CLOSE(c.oos_sharpe[combination], sharpe(rest, star), 1e-12);
+        overfit += w <= 0.5 ? 1 : 0;
+        ++combination;
+    }
+    CHECK(combination == 20);
+    CHECK_CLOSE(c.pbo, static_cast<double>(overfit) / 20.0, 1e-15);
+}
+
 }  // namespace
 
 int main() {
@@ -587,11 +755,15 @@ int main() {
     test_kalman_is_recursive_least_squares_without_state_noise();
     test_kalman_matches_the_matrix_form();
     test_kalman_missing_observation_and_arguments();
+    test_kalman_likelihood_and_its_derivatives();
     test_pairs_rules_lag_and_accounting();
+    test_pairs_grid_equals_single_backtests();
     test_momentum_accounting_lag_and_grid();
+    test_momentum_signal_at_the_edges();
     test_bar_fill_rules_and_accounting();
     test_stationary_bootstrap();
     test_sharpe_and_cscv();
+    test_cscv_matches_its_definition();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

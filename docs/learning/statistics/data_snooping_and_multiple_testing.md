@@ -1,5 +1,7 @@
 # Data snooping and multiple testing: inference after a search
 
+<div align="justify">
+
 Learning note for [`backtest_engine.validation`](../../../scripts/backtest_engine/backtest_engine/validation.py), [`backtest_engine.cross_validation`](../../../scripts/backtest_engine/backtest_engine/cross_validation.py) and the joint stationary bootstrap in [`cpp/overfitting.hpp`](../../../scripts/backtest_engine/cpp/overfitting.hpp).
 
 The research note that applies them is [`notebooks/strategy_validation/data_snooping_and_multiple_testing.ipynb`](../../../notebooks/strategy_validation/data_snooping_and_multiple_testing.ipynb).
@@ -44,8 +46,8 @@ Two robustness diagnostics complete the module:
 **Independent strategies with no skill.** Take 20 independent strategies, none with a true edge.
 
 | Quantity | Value |
-| --- | --- |
-| Probability that at least one has a naive one-sided $t > 1.645$ | $1 - 0.95^{20} = 64\%$ |
+| :--- | :--- |
+| Probability that at least one has a naive one-sided $t > 1.645$ | $1 - 0.95^{20} = 0.64$ |
 | Expected largest $t$-statistic | 1.87 (the mean of the maximum of 20 standard normals) |
 | Bonferroni threshold that keeps the family-wise error at 5% | $z_{1-0.05/20} = 2.81$ |
 
@@ -68,13 +70,13 @@ In `test_romano_wolf_controls_familywise_error_and_beats_bonferroni_under_correl
 **Symbols:**
 
 | Symbol | Meaning |
-| --- | --- |
+| :--- | :--- |
 | $K$, $T$ | number of strategies (configurations) and of periods |
 | $r_{t,k}$, $b_t$ | return of strategy $k$ and of the benchmark in period $t$ (benchmark 0 by default) |
 | $d_{t,k} = r_{t,k} - b_t$ | relative performance; $\bar d_k$ its sample mean |
-| $\omega_k^2$ | variance of $\sqrt T\,\bar d_k$ (long-run variance); $\hat\omega_k$ its estimate |
-| $t_k = \sqrt T\,\bar d_k/\hat\omega_k$ | studentised performance |
-| $\bar d^{*}_{b,k}$ | mean of strategy $k$ in bootstrap replicate $b = 1,\dots,B$ |
+| $\omega_k^2$ | variance of $\sqrt T\thinspace\bar d_k$ (long-run variance); $\hat\omega_k$ its estimate |
+| $t_k = \sqrt T\thinspace\bar d_k/\hat\omega_k$ | studentised performance |
+| $\bar d^\ast_{b,k}$ | mean of strategy $k$ in bootstrap replicate $b = 1,\dots,B$ |
 | $q = 1/L$ | probability of starting a new block in the stationary bootstrap; $L$ the mean block length |
 
 **Hypotheses:**
@@ -86,10 +88,10 @@ $H_0$ is *composite*: it holds for every vector of means that are all $\le 0$. T
 **The statistics:**
 
 | Procedure | Statistic | Bootstrap null |
-| --- | --- | --- |
-| Reality Check | $V = \max_k \sqrt T\,\bar d_k$ | $V^*_b = \max_k \sqrt T(\bar d^*_{b,k} - \bar d_k)$ |
-| SPA | $T_{SPA} = \max(0, \max_k t_k)$ | $T^*_b = \max\big(0, \max_k \sqrt T(\bar d^*_{b,k} - g(\bar d_k))/\hat\omega_k\big)$ |
-| Romano-Wolf | stepdown on the sorted $t_{(1)} \ge \dots \ge t_{(K)}$ | $t^*_{b,k} = \sqrt T(\bar d^*_{b,k} - \bar d_k)/\hat\omega_k$ |
+| :--- | :--- | :--- |
+| Reality Check | $V = \max_k \sqrt T\thinspace\bar d_k$ | $V^\ast_b = \max_k \sqrt T(\bar d^\ast_{b,k} - \bar d_k)$ |
+| SPA | $T_{SPA} = \max(0, \max_k t_k)$ | $T^\ast_b = \max\big(0, \max_k \sqrt T(\bar d^\ast_{b,k} - g(\bar d_k))/\hat\omega_k\big)$ |
+| Romano-Wolf | stepdown on the sorted $t_{(1)} \ge \dots \ge t_{(K)}$ | $t^\ast_{b,k} = \sqrt T(\bar d^\ast_{b,k} - \bar d_k)/\hat\omega_k$ |
 
 The $p$-values are the shares of bootstrap statistics at least as large as the observed one.
 
@@ -97,21 +99,21 @@ The $p$-values are the shares of bootstrap statistics at least as large as the o
 
 - $g_u(x) = x$: every strategy at the boundary;
 - $g_l(x) = \max(x,0)$: every strategy as bad as estimated;
-- $g_c(x) = x\,\mathbb 1\{x > -\hat\omega_k\sqrt{2\ln\ln T}/\sqrt T\}$: the consistent choice.
+- $g_c(x) = x\thinspace\mathbb 1\lbrace x > -\hat\omega_k\sqrt{2\ln\ln T}/\sqrt T\rbrace$: the consistent choice.
 
 **Romano-Wolf adjusted $p$-values** (Romano and Wolf, 2016):
 
-$$\tilde p_{(j)} = \max_{i\le j}\ \frac1B\#\Big\{b:\ \max_{l\ge i} t^*_{b,(l)} \ge t_{(i)}\Big\}.$$
+$$\tilde p_{(j)} = \max_{i\le j}\ \frac1B\sum_{b=1}^B \mathbb 1\Big\lbrace\max_{l\ge i} t^\ast_{b,(l)} \ge t_{(i)}\Big\rbrace.$$
 
 Reject $H_{(j)}: E[d_{(j)}] \le 0$ when $\tilde p_{(j)} \le \alpha$.
 
 **Effective number of trials:** the $N_{eff}$ such that
 
-$$E[\max \text{ of } N_{eff} \text{ i.i.d. } N(0,1)] = E\big[\max_k t^*_k\big].$$
+$$E[\max \text{ of } N_{eff} \text{ i.i.d. } N(0,1)] = E\big[\max_k t^\ast_k\big].$$
 
 **Break test** (Andrews, 1993): with $\hat\sigma^2_{LR}$ the Newey-West long-run variance,
 
-$$\sup_{m \in [0.15T,\,0.85T]} W(m), \qquad W(m) = \frac{(\bar d_{1:m} - \bar d_{m+1:T})^2}{\hat\sigma^2_{LR}\,(1/m + 1/(T-m))}.$$
+$$\sup_{m \in [0.15T,\thinspace0.85T]} W(m), \qquad W(m) = \frac{(\bar d_{1:m} - \bar d_{m+1:T})^2}{\hat\sigma^2_{LR}\thinspace(1/m + 1/(T-m))}.$$
 
 ## 4. Derivations
 
@@ -119,21 +121,21 @@ $$\sup_{m \in [0.15T,\,0.85T]} W(m), \qquad W(m) = \frac{(\bar d_{1:m} - \bar d_
 
 For independent $Z_k \sim N(0,1)$, the union bound gives
 
-$$P(\max_k Z_k > x) \le K\,\bar\Phi(x) \approx K\,\frac{\varphi(x)}{x}.$$
+$$P(\max_k Z_k > x) \le K\thinspace\bar\Phi(x) \approx K\thinspace\frac{\varphi(x)}{x}.$$
 
 This is of order 1 when $\varphi(x) \approx x/K$, i.e. when $x^2/2 \approx \ln K$, so $x \approx \sqrt{2\ln K}$.
 
 For $K = 20$ that is 2.45, an overestimate of the mean of the maximum (1.87) but the right growth rate. The formula used by the deflated Sharpe ratio refines it:
 
-$$E[\max_k Z_k] \approx (1-\gamma)\,\Phi^{-1}(1 - 1/K) + \gamma\,\Phi^{-1}(1 - 1/(Ke)),$$
+$$E[\max_k Z_k] \approx (1-\gamma)\thinspace\Phi^{-1}(1 - 1/K) + \gamma\thinspace\Phi^{-1}(1 - 1/(Ke)),$$
 
 where $\gamma$ is the Euler-Mascheroni constant (Bailey and Lopez de Prado, 2014). It is within 2% of the exact 2.043 for $K = 30$ (tested).
 
 ### 4.2 Why the Reality Check loses power and how SPA fixes it
 
-The Reality Check centres every bootstrap mean at the sample mean, $V^*_b = \max_k\sqrt T(\bar d^*_{b,k} - \bar d_k)$. This imitates the case where every strategy has true mean exactly 0.
+The Reality Check centres every bootstrap mean at the sample mean, $V^\ast_b = \max_k\sqrt T(\bar d^\ast_{b,k} - \bar d_k)$. This imitates the case where every strategy has true mean exactly 0.
 
-Now add 50 strategies that are clearly *worse* than the benchmark, with large variance. They cannot produce the observed maximum in reality, because their means are negative. In the bootstrap, however, their centred draws are as likely as anyone's to be the maximum. $V^*$ grows, the critical value grows, and the $p$-value of the genuinely good strategy rises. `test_spa_power_and_robustness_to_poor_strategies` shows the RC $p$-value going from below 0.05 to above 0.5 when 50 poor strategies are added.
+Now add 50 strategies that are clearly *worse* than the benchmark, with large variance. They cannot produce the observed maximum in reality, because their means are negative. In the bootstrap, however, their centred draws are as likely as anyone's to be the maximum. $V^\ast$ grows, the critical value grows, and the $p$-value of the genuinely good strategy rises. `test_spa_power_and_robustness_to_poor_strategies` shows the RC $p$-value going from below 0.05 to above 0.5 when 50 poor strategies are added.
 
 Hansen (2005) makes two changes:
 
@@ -154,15 +156,15 @@ Returns are serially dependent: volatility clusters, and positions persist. Resa
 
 The stationary bootstrap (Politis and Romano, 1994) resamples blocks whose lengths are geometric with mean $L$, starting at uniform positions, wrapping around the end of the sample. Random lengths make the resampled series stationary, which a fixed block length does not.
 
-Two observations $i$ lags apart land in the same block with probability about $(1-q)^i$. That gives the expected bootstrap variance of $\sqrt T\,\bar d^*$:
+Two observations $i$ lags apart land in the same block with probability about $(1-q)^i$. That gives the expected bootstrap variance of $\sqrt T\thinspace\bar d^\ast$:
 
-$$\hat\omega^2 = \hat\gamma_0 + 2\sum_{i=1}^{T-1}\kappa(T,i)\,\hat\gamma_i,\qquad \kappa(T,i) = \Big(1-\frac iT\Big)(1-q)^i + \frac iT(1-q)^{T-i}.$$
+$$\hat\omega^2 = \hat\gamma_0 + 2\sum_{i=1}^{T-1}\kappa(T,i)\thinspace\hat\gamma_i,\qquad \kappa(T,i) = \Big(1-\frac iT\Big)(1-q)^i + \frac iT(1-q)^{T-i}.$$
 
 The second term of $\kappa$ accounts for the wrap-around. This is a kernel estimator of the long-run variance with a data-driven kernel. `test_bootstrap_variance_formula_matches_simulation` checks it against 20,000 C++ replicates within 5%, and it reduces to the i.i.d. variance when $q = 1$.
 
 **Choosing $L$** (Politis and White, 2004; corrected by Patton, Politis and White, 2009). The mean-squared error of the variance estimate is minimised by
 
-$$L^* = \Big(\frac{2G^2}{D}\Big)^{1/3}T^{1/3}, \qquad G = \sum_k |k|\gamma_k, \qquad D = 2\Big(\sum_k\gamma_k\Big)^2 .$$
+$$L^\ast = \Big(\frac{2G^2}{D}\Big)^{1/3}T^{1/3}, \qquad G = \sum_k |k|\gamma_k, \qquad D = 2\Big(\sum_k\gamma_k\Big)^2 .$$
 
 Both sums are estimated with a flat-top lag window whose bandwidth is chosen from the autocorrelations.
 
@@ -170,19 +172,19 @@ Both sums are estimated with a flat-top lag window whose bandwidth is chosen fro
 
 $$G = 2\sigma_x^2\frac{\rho}{(1-\rho)^2}, \qquad \sum_k\gamma_k = \sigma_x^2\frac{1+\rho}{1-\rho},$$
 
-so $G/\sum_k\gamma_k = 2\rho/(1-\rho^2)$ and $L^* = (2\rho/(1-\rho^2))^{2/3}T^{1/3}$. For $\rho = 0.5$ and $T = 20{,}000$ that is 32.9. The estimator gives 29.7 in the test.
+so $G/\sum_k\gamma_k = 2\rho/(1-\rho^2)$ and $L^\ast = (2\rho/(1-\rho^2))^{2/3}T^{1/3}$. For $\rho = 0.5$ and $T = 20{,}000$ that is 32.9. The estimator gives 29.7 in the test.
 
 ### 4.4 Why the Romano-Wolf stepdown controls the family-wise error
 
-**First step.** Let $c_1$ be the $(1-\alpha)$ quantile of $\max_k t^*_k$ over *all* strategies. Suppose the true nulls are the set $I_0$. A false rejection in the first step needs $\max_{k\in I_0} t_k > c_1$. Under $H_0$ that has probability at most $P(\max_{k\in I_0} t^*_k > c_1) \le P(\max_k t^*_k > c_1) = \alpha$, because the maximum over a subset is smaller.
+**First step.** Let $c_1$ be the $(1-\alpha)$ quantile of $\max_k t^\ast_k$ over *all* strategies. Suppose the true nulls are the set $I_0$. A false rejection in the first step needs $\max_{k\in I_0} t_k > c_1$. Under $H_0$ that has probability at most $P(\max_{k\in I_0} t^\ast_k > c_1) \le P(\max_k t^\ast_k > c_1) = \alpha$, because the maximum over a subset is smaller.
 
 **Later steps.** After removing the rejected hypotheses, the procedure repeats with the maximum over the remaining set. Its quantile is smaller, so more rejections become possible without breaking the argument. The closure principle and monotonicity of the critical values give family-wise error control across all steps (Romano and Wolf, 2005).
 
-**The key point.** The joint bootstrap distribution uses the correlation between strategies. When they are highly correlated, $\max_k t^*_k$ is barely larger than a single $t^*$, so the threshold is close to the single-test one. Bonferroni ignores this and uses $z_{1-\alpha/K}$ whatever the dependence.
+**The key point.** The joint bootstrap distribution uses the correlation between strategies. When they are highly correlated, $\max_k t^\ast_k$ is barely larger than a single $t^\ast$, so the threshold is close to the single-test one. Bonferroni ignores this and uses $z_{1-\alpha/K}$ whatever the dependence.
 
 ### 4.5 The effective number of trials
 
-The deflated Sharpe ratio compares the selected Sharpe ratio with the expected maximum of $N$ independent null trials. What matters is therefore the expected maximum of the actual, correlated trials. `SnoopingTest.effective_trials` computes the average of $\max_k t^*_{b,k}$ over bootstrap replicates, which keeps autocorrelation and fat tails. It then solves for the $N_{eff}$ that gives the same expected maximum under the formula of 4.1.
+The deflated Sharpe ratio compares the selected Sharpe ratio with the expected maximum of $N$ independent null trials. What matters is therefore the expected maximum of the actual, correlated trials. `SnoopingTest.effective_trials` computes the average of $\max_k t^\ast_{b,k}$ over bootstrap replicates, which keeps autocorrelation and fat tails. It then solves for the $N_{eff}$ that gives the same expected maximum under the formula of 4.1.
 
 The eigenvalue "participation ratio" $(\sum\lambda)^2/\sum\lambda^2$ is also available. It measures the dimension of the *variance* and is much smaller when one factor dominates: for the momentum grid it gives 2.4 against 5.5. That is why it is not used for the DSR.
 
@@ -192,7 +194,7 @@ The eigenvalue "participation ratio" $(\sum\lambda)^2/\sum\lambda^2$ is also ava
 
 Let $S_m = \sum_{t\le m}d_t$. Under a constant mean, $S_{\lfloor \pi T\rfloor}/(\sigma_{LR}\sqrt T)$ converges to a Brownian motion $B(\pi)$. The Wald statistic for a break at $m = \pi T$ is algebraically
 
-$$W(m) = \frac{T\,(S_m - \pi S_T)^2}{\hat\sigma^2_{LR}\,m(T-m)} \;\Rightarrow\; \frac{(B(\pi) - \pi B(1))^2}{\pi(1-\pi)},$$
+$$W(m) = \frac{T\thinspace(S_m - \pi S_T)^2}{\hat\sigma^2_{LR}\thinspace m(T-m)} \enspace\Rightarrow\enspace \frac{(B(\pi) - \pi B(1))^2}{\pi(1-\pi)},$$
 
 the squared standardised Brownian bridge.
 
@@ -219,11 +221,11 @@ A label that uses returns from $t_0$ to $t_1$ contains information from that who
 ## 6. Implementation mapped to code
 
 | Concept | Code | Notes |
-| --- | --- | --- |
-| Joint stationary bootstrap of means | `_core.stationary_bootstrap_means`, `bt::StationaryIndices` (C++) | Stream $(seed, b)$ per replicate: bitwise identical for any thread count |
+| :--- | :--- | :--- |
+| Joint stationary bootstrap of means | `_core.stationary_bootstrap_means`, `bt::StationaryBlocks` (C++) | Stream $(seed, b)$ per replicate: bitwise identical for any thread count |
 | Bootstrap index stream (for references and tests) | `_core.stationary_bootstrap_indices` | Same generator as the bootstrap of the Sharpe ratio |
 | $\hat\omega^2$ (bootstrap variance) | `stationary_bootstrap_variance` | FFT autocovariances, exact formula above |
-| Block length $L^*$ | `optimal_block_length` | Politis-White with the 2009 correction |
+| Block length $L^\ast$ | `optimal_block_length` | Politis-White with the 2009 correction |
 | RC, SPA, Romano-Wolf, naive | `SnoopingTest.reality_check`, `.spa`, `.romano_wolf`, `.naive`, `.summary` | One set of draws for all; constant strategies dropped and listed |
 | Null distributions (for charts) | `SnoopingTest.null_max_t(recentring)` | `upper` also gives the Romano-Wolf first-step null |
 | Effective trials | `SnoopingTest.effective_trials`, `effective_number_of_trials(method)` | Bootstrap and Gaussian estimates |
@@ -234,17 +236,19 @@ A label that uses returns from $t_0$ to $t_1$ contains information from that who
 
 ## 7. Python or C++?
 
-**Measured.** The bootstrap is the only heavy step: $B \times T \times K$ additions. For the momentum grid ($B$ = 5,000, $T$ = 6,692, $K$ = 104, that is $3.5\times10^9$ additions) it takes about 0.8 s in C++ on four threads. A NumPy version that gathers rows by index would take about 4 s; that was measured on 200 replicates and scaled.
+**Measured.** The bootstrap is the only heavy step. Done directly, it needs $B \times T \times K$ additions: $3.5\times10^9$ for the momentum grid ($B$ = 5,000, $T$ = 6,692, $K$ = 104).
 
-The C++ loop reads each resampled row contiguously and accumulates in time order. That is why the results are bitwise identical across thread counts, a property a parallel NumPy reduction would not guarantee.
+A stationary bootstrap sample is a sequence of blocks of consecutive days, and the sum of a block is the difference of two cumulative sums. The C++ core computes the cumulative sums of the deviations from the means once. A replicate then needs one subtraction per block and strategy, about $T/L \times K$ of them with mean block length $L$, instead of $T \times K$ additions. With $L$ = 3.8, the 5,000 replicates take 0.15 s on four threads and 0.6 s on one. A NumPy version that gathers rows by index takes about 7 s (measured on 200 replicates and scaled).
 
-Everything else (variances by FFT, recentring, stepdown, block length) is vectorised NumPy on arrays of size $B\times K$ and costs milliseconds. The whole research notebook runs in about 20 seconds.
+Every replicate has its own random stream and is computed by one thread in a fixed order. That is why the results are bitwise identical across thread counts, a property a parallel NumPy reduction would not guarantee.
+
+Everything else (variances by FFT, recentring, stepdown, block length) is vectorised NumPy on arrays of size $B\times K$ and costs milliseconds: all the tests on the momentum grid take 0.24 s, bootstrap included. The whole research notebook runs in about 15 seconds, more than half of them for the size study on 500 simulated grids.
 
 ## 8. Statistical interpretation
 
 - **Size and power.** The Monte Carlo checks in the tests and the notebook reproduce the momentum grid's correlation matrix with no skill:
-  - the naive test rejects in 27-38% of samples;
-  - the Reality Check, SPA and Romano-Wolf reject in 0-5%.
+  - the naive test rejects in 32% of 500 samples;
+  - the Reality Check, SPA and Romano-Wolf reject in 3% (standard error 1 point).
 
   With a genuine edge ($t \approx 4.5$), SPA rejects in over 90% of samples. A test with correct size and no power would be useless; both are checked.
 - **Family-wise error (FWER) vs false discovery rate (FDR).** Romano-Wolf controls the probability of *any* false discovery. When hundreds of hypotheses are tested and a few false discoveries are acceptable, controlling the expected *share* of false discoveries (Benjamini and Hochberg, 1995) is more powerful. In strategy selection, where one false discovery can receive capital, FWER is the prudent choice.
@@ -288,7 +292,7 @@ Everything else (variances by FFT, recentring, stepdown, block length) is vector
 ### Basic
 
 1. **You test 20 independent strategies with no skill at the 5% level. What is the chance that at least one looks significant?**
-   $1-0.95^{20} \approx 64\%$.
+   $1-0.95^{20} \approx 0.64$.
 2. **What is the family-wise error rate?**
    The probability of at least one false rejection among all the hypotheses tested.
 3. **Why do we need a block bootstrap for returns?**
@@ -303,7 +307,7 @@ Everything else (variances by FFT, recentring, stepdown, block length) is vector
 6. **Explain the difference between White's Reality Check and Hansen's SPA test.**
    SPA studentises (so volatile strategies do not dominate) and recentres (so strategies significantly worse than the benchmark are not treated as if at the boundary). The Reality Check loses power as irrelevant poor strategies are added; SPA does not.
 7. **How does the Romano-Wolf procedure use the correlation between strategies?**
-   Its critical value is a quantile of the bootstrap distribution of the *maximum* $t^*$ over the remaining strategies. Under strong correlation that maximum is close to a single $t^*$, so the threshold is lower than Bonferroni's.
+   Its critical value is a quantile of the bootstrap distribution of the *maximum* $t^\ast$ over the remaining strategies. Under strong correlation that maximum is close to a single $t^\ast$, so the threshold is lower than Bonferroni's.
 8. **How would you choose the block length?**
    Automatically, by Politis-White (with the Patton-Politis-White correction), and check that conclusions are robust to halving and doubling it.
 9. **What is the effective number of trials, and why does it matter for the deflated Sharpe ratio?**
@@ -314,7 +318,7 @@ Everything else (variances by FFT, recentring, stepdown, block length) is vector
 ### Advanced
 
 11. **Why does SPA use the threshold $\sqrt{2\ln\ln T}$?**
-    By the law of the iterated logarithm, $\sqrt T\,\bar d_k/\omega_k$ for a strategy with mean exactly zero stays above $-\sqrt{2\ln\ln T}$ with probability tending to one, so it is kept at the boundary (correct size). A strictly negative mean pushes the statistic to $-\infty$ at rate $\sqrt T$, so it is eventually excluded (consistency).
+    By the law of the iterated logarithm, $\sqrt T\thinspace\bar d_k/\omega_k$ for a strategy with mean exactly zero stays above $-\sqrt{2\ln\ln T}$ with probability tending to one, so it is kept at the boundary (correct size). A strictly negative mean pushes the statistic to $-\infty$ at rate $\sqrt T$, so it is eventually excluded (consistency).
 12. **Derive the expected variance of the stationary-bootstrap mean.**
     Two observations $i$ lags apart are in the same block with probability about $(1-q)^i$, adjusted for wrap-around. The variance is $\gamma_0 + 2\sum_i\kappa(T,i)\gamma_i$ with $\kappa(T,i) = (1-i/T)(1-q)^i + (i/T)(1-q)^{T-i}$.
 13. **What is the asymptotic distribution of the sup-Wald statistic for a break in the mean, and why must the sample be trimmed?**
@@ -404,3 +408,5 @@ Everything else (variances by FFT, recentring, stepdown, block length) is vector
 - Romano, J. P. and Wolf, M. (2016). Efficient computation of adjusted p-values for resampling-based stepdown multiple testing. *Statistics and Probability Letters*, 113, 38-40.
 - Sullivan, R., Timmermann, A. and White, H. (1999). Data-snooping, technical trading rule performance, and the bootstrap. *Journal of Finance*, 54(5), 1647-1691.
 - White, H. (2000). A reality check for data snooping. *Econometrica*, 68(5), 1097-1126.
+
+</div>

@@ -5,6 +5,8 @@
 #include <pybind11/stl.h>
 
 #include <cstdint>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "bars.hpp"
@@ -15,9 +17,7 @@
 
 namespace py = pybind11;
 using DoubleArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
-using IntArray = py::array_t<int, py::array::c_style | py::array::forcecast>;
 using Int64Array = py::array_t<std::int64_t, py::array::c_style | py::array::forcecast>;
-using ByteArray = py::array_t<unsigned char, py::array::c_style | py::array::forcecast>;
 
 namespace {
 
@@ -27,16 +27,31 @@ std::vector<double> to_vector(const DoubleArray& a) {
     return std::vector<double>(ptr, ptr + buf.size);
 }
 
-py::array_t<double> to_array(const std::vector<double>& v) {
-    py::array_t<double> out(v.size());
-    std::copy(v.begin(), v.end(), out.mutable_data());
-    return out;
+// Hands the memory of a vector over to a NumPy array.
+template <class T>
+py::array_t<T> hand_over(std::vector<T>&& v, std::vector<py::ssize_t> shape, std::vector<py::ssize_t> strides) {
+    auto owned = std::make_unique<std::vector<T>>(std::move(v));
+    const T* data = owned->data();
+    py::capsule release(owned.get(), [](void* p) { delete static_cast<std::vector<T>*>(p); });
+    owned.release();
+    return py::array_t<T>(std::move(shape), std::move(strides), data, release);
 }
 
-py::array_t<double> to_matrix(const std::vector<double>& v, std::size_t rows, std::size_t cols) {
-    py::array_t<double> out(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(cols)});
-    std::copy(v.begin(), v.end(), out.mutable_data());
-    return out;
+template <class T>
+py::array_t<T> to_array(std::vector<T> v) {
+    const py::ssize_t item = sizeof(T), n = static_cast<py::ssize_t>(v.size());
+    return hand_over(std::move(v), {n}, {item});
+}
+
+py::array_t<double> to_matrix(std::vector<double> v, std::size_t rows, std::size_t cols) {
+    const py::ssize_t item = sizeof(double), n = static_cast<py::ssize_t>(rows), k = static_cast<py::ssize_t>(cols);
+    return hand_over(std::move(v), {n, k}, {item * k, item});
+}
+
+// (time x series) array of series stored one after the other: column-major, the native layout of a DataFrame.
+py::array_t<double> to_columns(std::vector<double> v, std::size_t rows, std::size_t cols) {
+    const py::ssize_t item = sizeof(double), n = static_cast<py::ssize_t>(rows), k = static_cast<py::ssize_t>(cols);
+    return hand_over(std::move(v), {n, k}, {item, item * n});
 }
 
 std::pair<std::size_t, std::size_t> matrix_shape(const DoubleArray& a) {
@@ -44,31 +59,44 @@ std::pair<std::size_t, std::size_t> matrix_shape(const DoubleArray& a) {
     return {static_cast<std::size_t>(a.shape(0)), static_cast<std::size_t>(a.shape(1))};
 }
 
-template <class T, class A>
-std::vector<T> to_vector_of(const A& a) {
-    const auto buf = a.request();
-    const T* ptr = static_cast<const T*>(buf.ptr);
-    return std::vector<T>(ptr, ptr + buf.size);
+// View of a contiguous array: valid while the array lives.
+template <class T, int Flags>
+bt::Column<T> to_column(const py::array_t<T, Flags>& a) {
+    return {a.data(), static_cast<std::size_t>(a.size())};
 }
 
-bt::BarOrders orders_from_dict(const py::dict& plan) {
-    bt::BarOrders o;
-    o.long_type = to_vector_of<int>(plan["long_type"].cast<IntArray>());
-    o.short_type = to_vector_of<int>(plan["short_type"].cast<IntArray>());
-    o.long_price = to_vector(plan["long_price"].cast<DoubleArray>());
-    o.short_price = to_vector(plan["short_price"].cast<DoubleArray>());
-    o.long_qty = to_vector_of<int>(plan["long_qty"].cast<IntArray>());
-    o.short_qty = to_vector_of<int>(plan["short_qty"].cast<IntArray>());
-    o.long_stop = to_vector(plan["long_stop"].cast<DoubleArray>());
-    o.long_target = to_vector(plan["long_target"].cast<DoubleArray>());
-    o.short_stop = to_vector(plan["short_stop"].cast<DoubleArray>());
-    o.short_target = to_vector(plan["short_target"].cast<DoubleArray>());
-    o.long_stop_offset = to_vector(plan["long_stop_offset"].cast<DoubleArray>());
-    o.short_stop_offset = to_vector(plan["short_stop_offset"].cast<DoubleArray>());
-    o.long_exit = to_vector_of<unsigned char>(plan["long_exit"].cast<ByteArray>());
-    o.short_exit = to_vector_of<unsigned char>(plan["short_exit"].cast<ByteArray>());
-    return o;
-}
+// Order plan given as a dictionary of arrays, which are read in place and kept alive with the plan.
+class PlanArrays {
+public:
+    bt::BarOrders orders;
+
+    explicit PlanArrays(const py::dict& plan) {
+        orders.long_type = column<int>(plan["long_type"]);
+        orders.short_type = column<int>(plan["short_type"]);
+        orders.long_price = column<double>(plan["long_price"]);
+        orders.short_price = column<double>(plan["short_price"]);
+        orders.long_qty = column<int>(plan["long_qty"]);
+        orders.short_qty = column<int>(plan["short_qty"]);
+        orders.long_stop = column<double>(plan["long_stop"]);
+        orders.long_target = column<double>(plan["long_target"]);
+        orders.short_stop = column<double>(plan["short_stop"]);
+        orders.short_target = column<double>(plan["short_target"]);
+        orders.long_stop_offset = column<double>(plan["long_stop_offset"]);
+        orders.short_stop_offset = column<double>(plan["short_stop_offset"]);
+        orders.long_exit = column<unsigned char>(plan["long_exit"]);
+        orders.short_exit = column<unsigned char>(plan["short_exit"]);
+    }
+
+private:
+    std::vector<py::array> arrays_;
+
+    template <class T>
+    bt::Column<T> column(const py::object& values) {
+        const auto a = values.cast<py::array_t<T, py::array::c_style | py::array::forcecast>>();
+        arrays_.push_back(a);
+        return to_column(a);
+    }
+};
 
 bt::BarInstrument instrument_from_dict(const py::dict& inst) {
     bt::BarInstrument i;
@@ -118,12 +146,10 @@ py::dict trades_to_dict(const std::vector<bt::BarTrade>& trades) {
     return d;
 }
 
-py::dict bar_result_to_dict(const bt::BarResult& r) {
+py::dict bar_result_to_dict(bt::BarResult&& r) {
     py::dict d;
-    d["pnl"] = to_array(r.pnl);
-    py::array_t<int> position(static_cast<py::ssize_t>(r.position.size()));
-    std::copy(r.position.begin(), r.position.end(), position.mutable_data());
-    d["position"] = position;
+    d["pnl"] = to_array(std::move(r.pnl));
+    d["position"] = to_array(std::move(r.position));
     d["trades"] = trades_to_dict(r.trades);
     d["n_fills"] = r.n_fills;
     return d;
@@ -144,12 +170,12 @@ PYBIND11_MODULE(_core, m) {
                 k = bt::kalman_regression(yv, xv, delta, obs_var, init_var, burn_in);
             }
             py::dict d;
-            d["alpha_pred"] = to_array(k.alpha_pred);
-            d["beta_pred"] = to_array(k.beta_pred);
-            d["alpha_filt"] = to_array(k.alpha_filt);
-            d["beta_filt"] = to_array(k.beta_filt);
-            d["error"] = to_array(k.error);
-            d["error_var"] = to_array(k.error_var);
+            d["alpha_pred"] = to_array(std::move(k.alpha_pred));
+            d["beta_pred"] = to_array(std::move(k.beta_pred));
+            d["alpha_filt"] = to_array(std::move(k.alpha_filt));
+            d["beta_filt"] = to_array(std::move(k.beta_filt));
+            d["error"] = to_array(std::move(k.error));
+            d["error_var"] = to_array(std::move(k.error_var));
             d["loglik"] = k.loglik;
             return d;
         },
@@ -157,15 +183,31 @@ PYBIND11_MODULE(_core, m) {
         py::arg("burn_in") = 0, "Kalman filter for y_t = alpha_t + beta_t x_t + e_t with random-walk coefficients.");
 
     m.def(
+        "kalman_likelihood",
+        [](const DoubleArray& y, const DoubleArray& x, double log_q, double log_obs_var, double init_var, std::size_t burn_in) {
+            const auto yv = to_vector(y), xv = to_vector(x);
+            bt::KalmanLikelihood k;
+            {
+                py::gil_scoped_release release;
+                k = bt::kalman_likelihood(yv, xv, log_q, log_obs_var, init_var, burn_in);
+            }
+            return py::make_tuple(k.loglik, to_array<double>({k.gradient[0], k.gradient[1]}),
+                                  to_matrix({k.information[0], k.information[1], k.information[1], k.information[2]}, 2, 2));
+        },
+        py::arg("y"), py::arg("x"), py::arg("log_q"), py::arg("log_obs_var"), py::arg("init_var") = 1e4,
+        py::arg("burn_in") = 0,
+        "Log-likelihood of kalman_regression, its gradient and the expected information in (logit delta, ln obs_var).");
+
+    m.def(
         "pairs_backtest",
         [](const DoubleArray& y, const DoubleArray& x, const DoubleArray& z, const DoubleArray& hedge, double entry,
            double exit, double stop, double cost_per_unit, int lag, std::size_t start) {
             const auto yv = to_vector(y), xv = to_vector(x), zv = to_vector(z), hv = to_vector(hedge);
-            const bt::PairsResult r = bt::pairs_backtest(yv, xv, zv, hv, entry, exit, stop, cost_per_unit, lag, start);
+            bt::PairsResult r = bt::pairs_backtest(yv, xv, zv, hv, entry, exit, stop, cost_per_unit, lag, start);
             py::dict d;
-            d["pnl"] = to_array(r.pnl);
-            d["units_y"] = to_array(r.units_y);
-            d["units_x"] = to_array(r.units_x);
+            d["pnl"] = to_array(std::move(r.pnl));
+            d["units_y"] = to_array(std::move(r.units_y));
+            d["units_x"] = to_array(std::move(r.units_x));
             d["n_trades"] = r.n_trades;
             d["n_stops"] = r.n_stops;
             return d;
@@ -185,8 +227,8 @@ PYBIND11_MODULE(_core, m) {
                 g = bt::pairs_grid(yv, xv, dv, obs_var, ev, xv2, stop, cost_per_unit, lag, start, n_threads);
             }
             py::dict d;
-            d["pnl"] = to_matrix(g.pnl, g.n_obs, g.n_configs);
-            d["config"] = to_matrix(g.config, g.n_configs, 3);
+            d["pnl"] = to_columns(std::move(g.pnl), g.n_obs, g.n_configs);
+            d["config"] = to_matrix(std::move(g.config), g.n_configs, 3);
             d["n_trades"] = g.n_trades;
             return d;
         },
@@ -207,10 +249,10 @@ PYBIND11_MODULE(_core, m) {
                                        periods_per_year, keep_weights);
             }
             py::dict d;
-            d["returns"] = to_array(r.returns);
-            d["turnover"] = to_array(r.turnover);
-            d["gross"] = to_array(r.gross);
-            if (keep_weights) d["weights"] = to_matrix(r.weights, n_obs, n_assets);
+            d["returns"] = to_array(std::move(r.returns));
+            d["turnover"] = to_array(std::move(r.turnover));
+            d["gross"] = to_array(std::move(r.gross));
+            if (keep_weights) d["weights"] = to_matrix(std::move(r.weights), n_obs, n_assets);
             return d;
         },
         py::arg("prices"), py::arg("lookback"), py::arg("com") = 60.0, py::arg("target_vol") = 0.4,
@@ -231,10 +273,10 @@ PYBIND11_MODULE(_core, m) {
                                                 periods_per_year, portfolio_target_vol, portfolio_com, max_scale, keep_weights);
             }
             py::dict d;
-            d["returns"] = to_array(r.returns);
-            d["turnover"] = to_array(r.turnover);
-            d["gross"] = to_array(r.gross);
-            if (keep_weights) d["weights"] = to_matrix(r.weights, n_obs, n_assets);
+            d["returns"] = to_array(std::move(r.returns));
+            d["turnover"] = to_array(std::move(r.turnover));
+            d["gross"] = to_array(std::move(r.gross));
+            if (keep_weights) d["weights"] = to_matrix(std::move(r.weights), n_obs, n_assets);
             return d;
         },
         py::arg("prices"), py::arg("lookbacks"), py::arg("com") = 60.0, py::arg("target_vol") = 0.4,
@@ -257,29 +299,28 @@ PYBIND11_MODULE(_core, m) {
                                    n_threads);
             }
             py::dict d;
-            d["returns"] = to_matrix(g.returns, g.n_obs, g.n_configs);
-            d["config"] = to_matrix(g.config, g.n_configs, 2);
+            d["returns"] = to_columns(std::move(g.returns), g.n_obs, g.n_configs);
+            d["config"] = to_matrix(std::move(g.config), g.n_configs, 2);
             return d;
         },
         py::arg("prices"), py::arg("lookbacks"), py::arg("coms"), py::arg("target_vol") = 0.4, py::arg("max_leverage") = 10.0,
         py::arg("cost") = 0.0, py::arg("lag") = 1, py::arg("periods_per_year") = 252.0, py::arg("n_threads") = 0,
         "Daily returns of every (lookback, com) momentum configuration, computed in parallel.");
 
-
     m.def(
         "bar_backtest",
         [](const DoubleArray& open, const DoubleArray& high, const DoubleArray& low, const DoubleArray& close,
            const Int64Array& session, const py::dict& plan, const py::dict& instrument) {
-            const auto o = to_vector(open), h = to_vector(high), l = to_vector(low), c = to_vector(close);
-            const auto s = to_vector_of<std::int64_t>(session);
-            const bt::BarOrders orders = orders_from_dict(plan);
+            const PlanArrays arrays(plan);
             const bt::BarInstrument inst = instrument_from_dict(instrument);
+            const auto o = to_column(open), h = to_column(high), l = to_column(low), c = to_column(close);
+            const auto s = to_column(session);
             bt::BarResult r;
             {
                 py::gil_scoped_release release;
-                r = bt::bar_backtest(o, h, l, c, s, orders, inst);
+                r = bt::bar_backtest(o, h, l, c, s, arrays.orders, inst);
             }
-            return bar_result_to_dict(r);
+            return bar_result_to_dict(std::move(r));
         },
         py::arg("open"), py::arg("high"), py::arg("low"), py::arg("close"), py::arg("session"), py::arg("plan"),
         py::arg("instrument"),
@@ -289,28 +330,20 @@ PYBIND11_MODULE(_core, m) {
         "bar_backtest_many",
         [](const DoubleArray& open, const DoubleArray& high, const DoubleArray& low, const DoubleArray& close,
            const Int64Array& session, const std::vector<py::dict>& plans, const py::dict& instrument, int n_threads) {
-            const auto o = to_vector(open), h = to_vector(high), l = to_vector(low), c = to_vector(close);
-            const auto s = to_vector_of<std::int64_t>(session);
+            const std::vector<PlanArrays> arrays(plans.begin(), plans.end());
             std::vector<bt::BarOrders> orders;
-            orders.reserve(plans.size());
-            for (const py::dict& p : plans) orders.push_back(orders_from_dict(p));
+            for (const PlanArrays& a : arrays) orders.push_back(a.orders);
             const bt::BarInstrument inst = instrument_from_dict(instrument);
-            std::vector<bt::BarResult> results;
+            const auto o = to_column(open), h = to_column(high), l = to_column(low), c = to_column(close);
+            const auto s = to_column(session);
+            bt::BarGrid g;
             {
                 py::gil_scoped_release release;
-                results = bt::bar_backtest_many(o, h, l, c, s, orders, inst, n_threads);
-            }
-            const std::size_t n_obs = o.size(), n_plans = results.size();
-            std::vector<double> pnl(n_obs * n_plans);
-            py::array_t<std::int64_t> n_trades(static_cast<py::ssize_t>(n_plans));
-            auto nt = n_trades.mutable_unchecked<1>();
-            for (std::size_t j = 0; j < n_plans; ++j) {
-                for (std::size_t t = 0; t < n_obs; ++t) pnl[t * n_plans + j] = results[j].pnl[t];
-                nt(static_cast<py::ssize_t>(j)) = static_cast<std::int64_t>(results[j].trades.size());
+                g = bt::bar_backtest_many(o, h, l, c, s, orders, inst, n_threads);
             }
             py::dict d;
-            d["pnl"] = to_matrix(pnl, n_obs, n_plans);
-            d["n_trades"] = n_trades;
+            d["pnl"] = to_columns(std::move(g.pnl), g.n_bars, g.n_plans);
+            d["n_trades"] = g.n_trades;
             return d;
         },
         py::arg("open"), py::arg("high"), py::arg("low"), py::arg("close"), py::arg("session"), py::arg("plans"),
@@ -330,9 +363,9 @@ PYBIND11_MODULE(_core, m) {
             py::dict d;
             d["pbo"] = res.pbo;
             d["n_combinations"] = res.n_combinations;
-            d["logit"] = to_array(res.logit);
-            d["is_sharpe"] = to_array(res.is_sharpe);
-            d["oos_sharpe"] = to_array(res.oos_sharpe);
+            d["logit"] = to_array(std::move(res.logit));
+            d["is_sharpe"] = to_array(std::move(res.is_sharpe));
+            d["oos_sharpe"] = to_array(std::move(res.oos_sharpe));
             d["best"] = res.best;
             return d;
         },
@@ -349,7 +382,7 @@ PYBIND11_MODULE(_core, m) {
                 py::gil_scoped_release release;
                 out = bt::stationary_bootstrap_sharpe(r, mean_block, n_boot, seed, periods_per_year, n_threads);
             }
-            return to_array(out);
+            return to_array(std::move(out));
         },
         py::arg("returns"), py::arg("mean_block") = 20.0, py::arg("n_boot") = 10000, py::arg("seed") = 12345,
         py::arg("periods_per_year") = 252.0, py::arg("n_threads") = 0,
@@ -365,7 +398,7 @@ PYBIND11_MODULE(_core, m) {
                 py::gil_scoped_release release;
                 out = bt::stationary_bootstrap_means(v, n_obs, n_series, mean_block, n_boot, seed, n_threads);
             }
-            return to_matrix(out, static_cast<std::size_t>(n_boot), n_series);
+            return to_matrix(std::move(out), static_cast<std::size_t>(n_boot), n_series);
         },
         py::arg("x"), py::arg("mean_block"), py::arg("n_boot"), py::arg("seed"), py::arg("n_threads") = 0,
         "Means of the columns of x over stationary-bootstrap resamples of its rows (n_boot x n_series).");

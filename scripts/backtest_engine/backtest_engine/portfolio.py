@@ -17,6 +17,7 @@ risk budget with `volatility_targeted`.
 from __future__ import annotations
 
 import math
+from collections import deque
 
 import numpy as np
 import pandas as pd
@@ -56,23 +57,19 @@ def drawdown_control(returns: pd.Series, levels=((0.10, 0.5), (0.20, 0.25)), win
     """
     levels = sorted(levels)
     r = returns.fillna(0.0).to_numpy(dtype=float)
-    out = np.zeros_like(r)
-    mult = np.ones_like(r)
-    dd = np.zeros_like(r)
-    wealth = np.ones(r.size + 1)            # wealth[0] = 1 is the starting capital
-    drawdown = 0.0
-    for t in range(r.size):
-        m = 1.0
-        for threshold, multiplier in levels:
-            if drawdown >= threshold:
-                m = multiplier
-        mult[t] = m
-        out[t] = m * r[t]
-        wealth[t + 1] = wealth[t] * (1.0 + out[t])
-        first = 0 if window is None else max(0, t + 1 - window)
-        peak = wealth[first:t + 2].max()
-        drawdown = 1.0 - wealth[t + 1] / peak
-        dd[t] = drawdown
+    out, mult, dd = np.zeros_like(r), np.ones_like(r), np.zeros_like(r)
+    wealth, drawdown = 1.0, 0.0
+    peaks = deque([(0, wealth)])            # (day, wealth) of the days that can still be the peak: decreasing wealth
+    for t, r_t in enumerate(r.tolist()):
+        mult[t] = m = next((multiplier for threshold, multiplier in reversed(levels) if drawdown >= threshold), 1.0)
+        out[t] = m * r_t
+        wealth *= 1.0 + m * r_t
+        while peaks and peaks[-1][1] <= wealth:
+            peaks.pop()
+        peaks.append((t + 1, wealth))
+        if window is not None and peaks[0][0] < t + 1 - window:
+            peaks.popleft()
+        dd[t] = drawdown = 1.0 - wealth / peaks[0][1]
     return pd.DataFrame({"returns": out, "multiplier": mult, "drawdown": dd}, index=returns.index)
 
 
@@ -83,8 +80,9 @@ def var_es(returns, level=0.99, horizon=1) -> dict:
     linear interpolation, ES as the mean loss beyond it); normal figures use the sample mean and
     standard deviation of daily returns scaled by h and sqrt(h).
     """
-    r = pd.Series(np.asarray(returns, dtype=float)).dropna()
-    hday = (1.0 + r).rolling(horizon).apply(np.prod, raw=True).dropna() - 1.0 if horizon > 1 else r
+    r = np.asarray(returns, dtype=float)
+    r = r[~np.isnan(r)]
+    hday = np.lib.stride_tricks.sliding_window_view(1.0 + r, horizon).prod(axis=1) - 1.0 if horizon > 1 else r
     var_hist = -float(np.quantile(hday, 1.0 - level))
     es_hist = -float(hday[hday <= -var_hist].mean())
     mu, sd = r.mean() * horizon, r.std(ddof=1) * math.sqrt(horizon)

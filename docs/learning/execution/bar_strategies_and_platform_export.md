@@ -1,5 +1,7 @@
 # Bar strategies and platform export: intrabar fills, order plans and parity with NinjaTrader
 
+<div align="justify">
+
 Module: `backtest_engine.bars`, `backtest_engine.ninjatrader`, C++ engine `cpp/bars.hpp`. Notebook:
 [`notebooks/bar_strategies/bar_strategies_and_ninjatrader.ipynb`](../../../notebooks/bar_strategies/bar_strategies_and_ninjatrader.ipynb).
 
@@ -27,17 +29,17 @@ the stop is now reached on the first segment. The section 2 figure of the notebo
 
 A second example is the one that matters most in practice. On a martingale, a rule that is stopped out on most days
 should lose the costs and nothing else. Simulating 5-minute bars whose true path has 10 steps per bar, the opening
-range breakout with a stop at the first bar's low shows an annualised Sharpe ratio of about 1.2 with zero slippage,
-0.4 with one tick and about -0.3 with two ticks; with 50 steps per bar the numbers fall by more than one Sharpe
-point. The stop fills at the stop price in the backtest, but the price jumps through it in reality, and the coarser
-the true path the larger the jump.
+range breakout with a stop at the first bar's low shows an annualised Sharpe ratio of 0.9 with zero slippage, 0.1 with
+one tick and −0.6 with two ticks; with 50 steps per bar the numbers are 0.0, −0.7 and −1.4 (averages of 100
+simulations of 300 sessions, standard errors between 0.07 and 0.11). The stop fills at the stop price in the backtest,
+but the price jumps through it in reality, and the coarser the true path the larger the jump.
 
 ## 3. Formulation
 
 Bars $t = 0, \dots, n-1$ have prices $O_t, H_t, L_t, C_t$ and a session identifier $s_t$. An **order plan** decided
 at the close of bar $t$ is the tuple
 
-$$(\text{type}^{L}_t, p^{L}_t, q^{L}_t, \text{type}^{S}_t, p^{S}_t, q^{S}_t, \; \sigma^{L}_t, \gamma^{L}_t, \delta^{L}_t, \; \sigma^{S}_t, \gamma^{S}_t, \delta^{S}_t, \; e^{L}_t, e^{S}_t),$$
+$$(\text{type}^{L} _ t, p^{L} _ t, q^{L} _ t, \text{type}^{S} _ t, p^{S} _ t, q^{S} _ t, \enspace \sigma^{L} _ t, \gamma^{L} _ t, \delta^{L} _ t, \enspace \sigma^{S} _ t, \gamma^{S} _ t, \delta^{S} _ t, \enspace e^{L} _ t, e^{S} _ t),$$
 
 with entry types (none, market, stop, limit), entry prices $p$, quantities $q$ in contracts, protective stop prices
 $\sigma$, targets $\gamma$, stop offsets $\delta$ (distance from the fill), and market-exit flags $e$. All work during
@@ -52,19 +54,19 @@ bar $t+1$.
   working orders whose prices lie ahead are filled in order of distance, exits before entries at equal prices.
 
 **Protective stop** of a position entered at price $f$ during bar $u$, working during bar $v \ge u$ with decision
-bar $d = v - 1$: $\sigma^{L}_d$ if no offset was given, $f - \delta$ on the entry bar, and afterwards
-$\max(\sigma^{L}_d, f - \delta)$ (the tighter); shorts mirrored.
+bar $d = v - 1$: $\sigma^{L} _ d$ if no offset was given, $f - \delta$ on the entry bar, and afterwards
+$\max(\sigma^{L} _ d, f - \delta)$ (the tighter); shorts mirrored.
 
 **Accounting.** With point value $m$, commission $c$ per contract and side, position $h_t$ at the close of bar $t$,
 and fills $(q_i, f_i)$ during the bar (signed contracts bought at price $f_i$):
 
-$$\text{pnl}_t = m\left(h_t C_t - h_{t-1} C_{t-1} - \sum_i q_i f_i\right) - c \sum_i |q_i| .$$
+$$\text{pnl} _ t = m\left(h_t C_t - h_{t-1} C_{t-1} - \sum_i q_i f_i\right) - c \sum_i |q_i| .$$
 
 The identity holds for any number of fills, so the per-bar P&L and the trade list agree exactly, which the tests check.
 
 ## 4. Derivations
 
-*Why the per-bar identity.* Mark-to-market wealth is $W_t = m h_t C_t + \text{cash}_t$; a fill of $q$ contracts at $f$
+*Why the per-bar identity.* Mark-to-market wealth is $W_t = m h_t C_t + \text{cash} _ t$; a fill of $q$ contracts at $f$
 changes cash by $-m q f$ and the position by $q$. Differencing $W_t$ gives the formula. A trade's P&L,
 $m \cdot \text{side} \cdot q (f_{\text{exit}} - f_{\text{entry}})$, is the same sum restricted to one position, so
 the sum over closed trades equals the sum over bars once every position is closed.
@@ -96,22 +98,22 @@ values, and `BarsRequiredToTrade` is set to the same warm-up in the generated Ni
 ## 6. Mapping to functions and tests
 
 | Concept | Function | Test |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | Engine | `bt::bar_backtest`, `bt::bar_backtest_many` (`cpp/bars.hpp`), `reference.bar_backtest` | `test_bars.py::test_matches_reference_on_random_plans`; C++ `test_bar_fill_rules_and_accounting` |
 | Fill rules | as above | `test_market_entry_and_exit_with_slippage_and_commission`, `test_stop_entry_fills_at_stop_price_or_at_a_gapped_open`, `test_limit_entry_needs_a_trade_through_unless_on_touch`, `test_intrabar_path_decides_between_stop_and_target`, `test_protective_stop_gap_and_entry_bar_rule`, `test_session_close_exit_reversal_and_one_entry_per_direction` |
 | Accounting | `bars.run`, `bars.trade_statistics` | `test_pnl_identity_and_trade_sums`, `test_run_many_equals_single_runs_and_threads` |
-| Indicators | `bars.nt_sma`, `nt_max`, `nt_min`, `nt_rsi`, `nt_atr`, `round_to_tick` | `test_indicators_match_their_definitions`, `test_round_to_tick_half_away_from_zero` |
+| Indicators | `bars.nt_sma`, `nt_max`, `nt_min`, `nt_rsi`, `nt_atr`, `round_to_tick` | `test_indicators_match_their_definitions`, `test_wilder_averages_bar_by_bar`, `test_round_to_tick_half_away_from_zero` |
 | Plans | `bars.donchian_breakout_plan`, `rsi2_plan`, `opening_range_breakout_plan`, `turn_of_month_plan` | `test_plans_have_no_look_ahead`, `test_donchian_orders_are_on_the_right_side_and_ticks`, `test_donchian_profits_on_strong_trends_and_reverses`, `test_rsi2_rules`, `test_turn_of_month_calendar`, `test_opening_range_breakout_rules_power_and_fill_optimism` |
 | Platform files | `ninjatrader.read_export`, `write_export`, `read_strategy_analyzer_trades`, `reconcile_trades` | `test_ninjatrader.py` |
 | NinjaScript | `ninjatrader.render_strategy`, `write_strategies`, `scripts/ninjatrader_strategies/*.cs` | `test_generated_strategies_are_committed_and_in_sync`, `test_rendered_sources_carry_parameters_and_rules` |
 
 ## 7. Python or C++
 
-Plans are vectorised pandas: an ATR or a channel over 6,500 bars costs a few milliseconds. The fill simulation is a
-sequential state machine with several branches per bar, which is where Python loops are slow: the C++ engine
-simulates 200,000 five-minute bars in a few milliseconds and runs parameter grids in parallel, so a 54-configuration
-grid on 25 years of daily bars takes about a second including the plan construction. The Python reference exists
-for the tests, not for research runs.
+Plans are built with NumPy and pandas: an ATR or a channel over 6,500 bars costs less than a millisecond. The fill
+simulation is a sequential state machine with several branches per bar, which is where Python loops are slow: the C++
+engine simulates 200,000 five-minute bars in a few milliseconds and runs parameter grids in parallel, so a
+54-configuration grid on 25 years of daily bars takes about a third of a second including the plan construction. The
+Python reference exists for the tests, not for research runs.
 
 ## 8. Interpretation
 
@@ -173,3 +175,5 @@ for the tests, not for research runs.
 - McConnell, J. J. and Xu, W. (2008). Equity returns at the turn of the month. *Financial Analysts Journal*, 64(2), 49-64.
 - Zarattini, C. and Aziz, A. (2023). Can day trading really be profitable? SSRN working paper 4416622.
 - NinjaTrader 8 help guide: Historical order backfill logic; Order fill resolution; IsFillLimitOnTouch; SetStopLoss.
+
+</div>

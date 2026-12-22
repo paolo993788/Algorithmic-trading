@@ -3,7 +3,8 @@
 * Augmented Dickey-Fuller test with lag selection by AIC (Said and Dickey,
   1984), following the conventions of statsmodels' ``adfuller``: the lag is
   chosen on a common sample and the regression is then re-estimated on all
-  observations available for that lag.
+  observations available for that lag. The candidate regressions are nested,
+  so one QR factorisation gives the residual sum of squares of all of them.
 * Engle-Granger two-step cointegration test (Engle and Granger, 1987): ADF
   without deterministic terms on the residuals of the OLS regression of y on
   a constant and x, compared with the critical values of MacKinnon (2010).
@@ -35,24 +36,23 @@ def mackinnon_critical_values(n_obs: int, n_variables: int = 1) -> dict:
 
 
 def ols(y, X):
-    """OLS coefficients, residuals and the Gaussian log-likelihood (sigma^2 = SSR / n)."""
+    """OLS coefficients and residuals."""
     beta, *_ = np.linalg.lstsq(X, y, rcond=None)
-    resid = y - X @ beta
-    n = y.size
-    ssr = float(resid @ resid)
-    llf = -0.5 * n * (math.log(2 * math.pi) + math.log(ssr / n) + 1.0)
-    return beta, resid, llf
+    return beta, y - X @ beta
 
 
-def _adf_design(y, lags, regression):
-    dy = np.diff(y)
-    target = dy[lags:]
-    cols = [y[lags:-1]]
-    cols += [dy[lags - i:-i] for i in range(1, lags + 1)]
-    X = np.column_stack(cols)
-    if regression == "c":
-        X = np.column_stack([X, np.ones(target.size)])
-    return target, X
+def _adf_factor(y, dy, lags, first, constant, level_last):
+    """R factor of the QR decomposition of [regressors, target] of the ADF regression of dy_t on y_{t-1}, `lags` lagged
+    differences and, if `constant`, an intercept, for t >= `first`.
+
+    Its last column holds the coordinates of the target in the orthonormal basis built from the regressors in order: the
+    squares from row k down add up to the residual sum of squares of the regression on the first k regressors.
+    """
+    level = [y[first:-1]]
+    lagged = [dy[first - i:dy.size - i] for i in range(1, lags + 1)]
+    intercept = [np.ones(dy.size - first)] if constant else []
+    columns = intercept + (lagged + level if level_last else level + lagged)
+    return np.linalg.qr(np.column_stack(columns + [dy[first:]]), mode="r")
 
 
 def adf_test(series, max_lag=None, regression="c", autolag=True):
@@ -64,35 +64,28 @@ def adf_test(series, max_lag=None, regression="c", autolag=True):
     y = np.asarray(series, dtype=float)
     if regression not in ("c", "n"):
         raise ValueError("regression must be 'c' (constant) or 'n' (none)")
+    constant = regression == "c"
     n = y.size
     if max_lag is None:
         max_lag = int(math.ceil(12.0 * (n / 100.0) ** 0.25))
-        max_lag = max(min(n // 2 - (1 if regression == "c" else 0) - 1, max_lag), 0)
+        max_lag = max(min(n // 2 - int(constant) - 1, max_lag), 0)
+    dy = np.diff(y)
     lags = max_lag
     if autolag and max_lag > 0:
         # Common sample: drop max_lag + 1 initial observations for every candidate lag.
-        best_aic, best_lag = np.inf, 0
-        dy = np.diff(y)
-        target = dy[max_lag:]
-        for p in range(0, max_lag + 1):
-            cols = [y[max_lag:-1]] + [dy[max_lag - i:-i] for i in range(1, p + 1)]
-            X = np.column_stack(cols)
-            if regression == "c":
-                X = np.column_stack([X, np.ones(target.size)])
-            _, _, llf = ols(target, X)
-            aic = -2.0 * llf + 2.0 * X.shape[1]
-            if aic < best_aic:
-                best_aic, best_lag = aic, p
-        lags = best_lag
-    target, X = _adf_design(y, lags, regression)
-    beta, resid, _ = ols(target, X)
-    dof = target.size - X.shape[1]
-    sigma2 = float(resid @ resid) / dof
-    cov = sigma2 * np.linalg.inv(X.T @ X)
-    stat = float(beta[0] / math.sqrt(cov[0, 0]))
-    out = {"statistic": stat, "lags": lags, "n_obs": target.size}
-    if regression == "c":
-        out["critical_values"] = mackinnon_critical_values(target.size, 1)
+        coordinates = _adf_factor(y, dy, max_lag, max_lag, constant, level_last=False)[:, -1]
+        ssr = np.cumsum(coordinates[::-1] ** 2)[::-1]
+        k = np.arange(int(constant) + 1, int(constant) + max_lag + 2)       # regressors with 0, ..., max_lag lags
+        n_common = dy.size - max_lag
+        lags = int(np.argmin(n_common * np.log(ssr[k] / n_common) + 2.0 * k))
+    # With the level as the last regressor its t-statistic is its coordinate over the residual standard error.
+    factor = _adf_factor(y, dy, lags, lags, constant, level_last=True)
+    k = factor.shape[1] - 1
+    n_obs = dy.size - lags
+    stat = float(factor[k - 1, k] * np.sign(factor[k - 1, k - 1]) / abs(factor[k, k]) * math.sqrt(n_obs - k))
+    out = {"statistic": stat, "lags": lags, "n_obs": n_obs}
+    if constant:
+        out["critical_values"] = mackinnon_critical_values(n_obs, 1)
     return out
 
 
@@ -101,7 +94,7 @@ def engle_granger(y, x, max_lag=None):
     y = np.asarray(y, dtype=float)
     x = np.asarray(x, dtype=float)
     X = np.column_stack([np.ones(y.size), x])
-    (alpha, beta), resid, _ = ols(y, X)
+    (alpha, beta), resid = ols(y, X)
     adf = adf_test(resid, max_lag=max_lag, regression="n")
     crit = mackinnon_critical_values(adf["n_obs"], 2)
     return {"statistic": adf["statistic"], "lags": adf["lags"], "alpha": float(alpha), "beta": float(beta),
@@ -111,5 +104,5 @@ def engle_granger(y, x, max_lag=None):
 def half_life(spread):
     """Half-life (in observations) of an AR(1) spread: ds_t = a + b s_{t-1} + e_t -> -ln 2 / ln(1 + b)."""
     s = np.asarray(spread, dtype=float)
-    (a, b), _, _ = ols(np.diff(s), np.column_stack([np.ones(s.size - 1), s[:-1]]))
+    (a, b), _ = ols(np.diff(s), np.column_stack([np.ones(s.size - 1), s[:-1]]))
     return float(-math.log(2.0) / math.log1p(b)) if -1.0 < b < 0.0 else float("inf")

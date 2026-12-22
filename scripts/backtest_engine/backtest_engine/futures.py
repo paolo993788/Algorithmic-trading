@@ -168,7 +168,7 @@ def trading_days(start, end, holidays=None) -> pd.DatetimeIndex:
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     if holidays is None:
         holidays = us_exchange_holidays(start.year - 1, end.year + 1)
-    days = np.arange(np.datetime64(start.date(), "D"), np.datetime64(end.date(), "D") + 1)
+    days = np.arange(np.datetime64(start.date(), "D"), np.datetime64(end.date(), "D") + np.timedelta64(1, "D"))
     return pd.DatetimeIndex(days[np.is_busday(days, holidays=holidays)])
 
 

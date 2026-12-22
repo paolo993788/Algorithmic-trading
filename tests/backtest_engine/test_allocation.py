@@ -1,5 +1,7 @@
 """Allocation rules: closed forms, optimality conditions, known special cases and the Euler decomposition."""
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -124,6 +126,101 @@ def test_maximum_sharpe():
     assert not al.maximum_sharpe(-np.abs(mu), cov).any()                      # no positive premium: hold cash
     with pytest.raises(ValueError):
         al.maximum_sharpe(-positive, cov, long_only=False, max_weight=np.inf)
+
+
+def best_by_enumeration(q, c, lower, upper):
+    """The w that minimises w'Qw / 2 - c'w with sum(w) = 1 and lower <= w <= upper, over every set of active bounds."""
+    n, best = len(c), None
+    for state in itertools.product((0, 1, 2), repeat=n):
+        free = np.array(state) == 1
+        w = np.where(np.array(state) == 0, lower, upper).astype(float)
+        k = free.sum()
+        if k:
+            kkt = np.block([[q[np.ix_(free, free)], np.ones((k, 1))], [np.ones((1, k)), np.zeros((1, 1))]])
+            rhs = np.r_[(c - q[:, ~free] @ w[~free])[free], 1.0 - w[~free].sum()]
+            w[free] = np.linalg.solve(kkt, rhs)[:k]
+        if abs(w.sum() - 1.0) < 1e-10 and w.min() > lower - 1e-10 and w.max() < upper + 1e-10:
+            value = 0.5 * w @ q @ w - c @ w
+            best = min(best, (value, tuple(w))) if best else (value, tuple(w))
+    return np.array(best[1])
+
+
+@pytest.mark.parametrize("long_only, cap", [(True, 1.0), (True, 0.4), (True, 0.26), (False, 1.0), (False, 0.5)])
+def test_constrained_rules_match_the_enumeration_of_active_sets(long_only, cap):
+    rng = np.random.default_rng(10)
+    lower = 0.0 if long_only else -cap
+    binding = 0
+    for seed in range(12):
+        n = 4
+        factor = rng.standard_normal((n, 2))
+        corr = factor @ factor.T + 0.05 * np.eye(n)                            # strongly correlated assets
+        sd = np.sqrt(np.diag(corr))
+        vol = 0.01 * np.exp(rng.normal(0.0, 0.7, n))
+        cov = corr / np.outer(sd, sd) * np.outer(vol, vol)
+        mu = rng.normal(0.02, 0.05, n) * vol
+        w = al.minimum_variance(cov, long_only, cap)
+        np.testing.assert_allclose(w, best_by_enumeration(cov, np.zeros(n), lower, cap), atol=1e-9)
+        binding += np.any(np.isclose(w, lower)) or np.any(np.isclose(w, cap))
+        w = al.mean_variance(mu, cov, 3.0, long_only, cap)
+        np.testing.assert_allclose(w, best_by_enumeration(3.0 * cov, mu, lower, cap), atol=1e-9)
+        # The portfolio with the largest ratio m'w / sigma(w) also solves the mean-variance problem whose risk aversion
+        # is m'w / sigma(w)^2.
+        for m, w in ((vol, al.maximum_diversification(cov, long_only, cap)), (mu, al.maximum_sharpe(mu, cov, long_only, cap))):
+            if w.any():
+                gamma = (m @ w) / (w @ cov @ w)
+                np.testing.assert_allclose(w, best_by_enumeration(gamma * cov, m, lower, cap), atol=1e-9)
+            else:                                                             # cash: no portfolio earns a premium
+                assert m @ best_by_enumeration(1e-12 * np.eye(n), m, lower, cap) <= 1e-15
+        assert w.min() >= lower - 1e-12 and w.max() <= cap + 1e-12
+    assert binding >= 4
+
+
+@pytest.mark.parametrize("n", [8, 20, 40])
+def test_mean_variance_satisfies_the_optimality_conditions(n):
+    # Equal marginal utility for the assets between the bounds, lower at the lower bound and higher at the cap: these
+    # conditions are sufficient for a convex problem, whatever the number of assets.
+    rng = np.random.default_rng(n)
+    binding = 0
+    for trial in range(12):
+        factor = rng.standard_normal((n, 3))
+        cov = 1e-4 * (factor @ factor.T + np.diag(rng.uniform(0.05, 1.0, n)))
+        mu = rng.normal(2e-4, 6e-4, n)
+        long_only, cap, gamma = trial % 2 == 0, rng.uniform(1.5, 4.0) / n, 10.0 ** rng.uniform(0.0, 2.0)
+        lower = 0.0 if long_only else -cap
+        w = al.mean_variance(mu, cov, gamma, long_only, cap)
+        utility = mu - gamma * cov @ w
+        at_lower, at_cap = w < lower + 1e-9, w > cap - 1e-9
+        free = ~(at_lower | at_cap)
+        level, tolerance = utility[free].mean(), 1e-9 * np.abs(utility).max()
+        assert w.sum() == pytest.approx(1.0, abs=1e-10) and w.min() > lower - 1e-10 and w.max() < cap + 1e-10
+        assert np.abs(utility[free] - level).max() < tolerance
+        assert (utility[at_lower] < level + tolerance).all() and (utility[at_cap] > level - tolerance).all()
+        binding += at_lower.any() and at_cap.any()
+    assert binding >= 6
+
+
+def test_cap_on_an_unconstrained_solution_without_short_positions():
+    cov = np.diag([1.0, 4.0, 9.0])                                       # minimum variance: 36, 9 and 4 parts of 49
+    expected = [0.5, 0.5 * 9.0 / 13.0, 0.5 * 4.0 / 13.0]
+    np.testing.assert_allclose(al.minimum_variance(cov, max_weight=0.5), expected, atol=1e-12)
+    np.testing.assert_allclose(al.mean_variance(np.zeros(3), cov, 3.0, max_weight=0.5), expected, atol=1e-12)
+
+
+def test_special_cases_of_the_maximum_ratio_problem():
+    cov = random_cov(6, seed=12)
+    sd = np.sqrt(np.diag(cov))
+    # Equal expected returns give minimum variance; expected returns proportional to volatility maximum diversification.
+    for cap in (1.0, 0.25):
+        np.testing.assert_allclose(al.maximum_sharpe(np.full(6, 0.03), cov, max_weight=cap),
+                                   al.minimum_variance(cov, max_weight=cap), atol=1e-12)
+        np.testing.assert_allclose(al.maximum_sharpe(0.3 * sd, cov, max_weight=cap),
+                                   al.maximum_diversification(cov, max_weight=cap), atol=1e-12)
+    np.testing.assert_allclose(al.minimum_variance(cov, max_weight=1.0 / 6.0), np.full(6, 1.0 / 6.0), atol=1e-12)
+    for rule in (al.minimum_variance, al.maximum_diversification):
+        with pytest.raises(ValueError):
+            rule(cov, max_weight=0.1)                                         # six assets at 10% cannot add up to 100%
+    with pytest.raises(ValueError):
+        al.mean_variance(sd, cov, 5.0, max_weight=0.1)
 
 
 def test_euler_decomposition_of_volatility_and_expected_shortfall():

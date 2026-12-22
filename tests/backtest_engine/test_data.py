@@ -72,3 +72,19 @@ def test_cache_manifest_flags_unrecorded_and_modified_files(tmp_path, monkeypatc
     assert not manifest.loc["OLD.csv", "recorded"] and manifest.loc["OLD.csv", "matches_record"] is None
     recorded.write_text("DATE,NEW\n2024-01-02,999\n", encoding="utf-8")            # changed after download
     assert not data.cache_manifest(("fred",)).set_index("file").loc["NEW.csv", "matches_record"]
+
+
+def test_momentum_universe_carries_prices_for_at_most_five_days(monkeypatch):
+    days = pd.bdate_range("2024-01-01", periods=30)
+    fx_rates = pd.DataFrame(np.linspace(1.0, 1.1, 30)[:, None] * [1.1, 0.9, 150.0, 0.95], index=days, columns=["USD", "GBP", "JPY", "CHF"])
+    energy = pd.DataFrame({"DCOILWTICO": 70.0, "DCOILBRENTEU": 75.0, "DHHNGSP": 3.0}, index=days)
+    energy.iloc[10:18, 2] = np.nan                               # eight days without a gas price
+    energy.iloc[20, 0] = -37.0                                   # a negative price is a missing one
+    yields = pd.DataFrame({"DGS10": 4.0}, index=days)
+    monkeypatch.setattr(data, "load_ecb_fx_rates", lambda names, start, end: fx_rates[list(names)])
+    monkeypatch.setattr(data, "load_fred", lambda names, start, end: (yields if "DGS10" in names else energy)[names])
+    universe = data.load_momentum_universe("2024-01-01", "2024-12-31")
+    assert list(universe) == ["USD (in EUR)", "GBP (in EUR)", "JPY (in EUR)", "CHF (in EUR)", "WTI", "Brent", "Henry Hub", "UST 10Y TR"]
+    np.testing.assert_allclose(universe["USD (in EUR)"], 1 / fx_rates["USD"])
+    assert universe["Henry Hub"].isna().to_numpy().nonzero()[0].tolist() == [15, 16, 17]
+    assert (universe["WTI"] == 70.0).all()

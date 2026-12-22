@@ -8,8 +8,10 @@ Timing (daily data):
   turnover of the trade is sum_i |w_target,i - w_drifted,i| and its cost sum_i c_i |w_target,i - w_drifted,i|, charged
   on the execution day.
 * Between trades weights drift with the assets: after day t, w_i <- w_i (1 + r_i,t) / (1 + R_t) with
-  R_t = sum_i w_i r_i,t the portfolio return. Returns are treated as the returns of the positions (for excess returns
-  of futures, forwards or funded positions the portfolio return is the excess return of the portfolio).
+  R_t = sum_i w_i r_i,t the portfolio return. The value of position i therefore grows by G_i, the product of the
+  1 + r_i since the last trade, and w_i = w_i,0 G_i / V with V = 1 + sum_j w_j,0 (G_j - 1): the path between two trades
+  needs no recursion. Returns are treated as the returns of the positions (for excess returns of futures, forwards or
+  funded positions the portfolio return is the excess return of the portfolio).
 * With `target_vol`, the targets are scaled by target_vol / sigma_ex_ante (ex-ante volatility from the same window,
   annualised with `periods_per_year`), capped at `max_leverage`: portfolios are then compared at equal ex-ante risk,
   and the scale (leverage) is part of the weights, so drift and costs apply to it.
@@ -54,22 +56,23 @@ def walk_forward_allocation(returns: pd.DataFrame, allocator: Callable[[np.ndarr
         raise ValueError("returns must be finite (fill or drop missing days first)")
     n_obs, n = r.shape
     c = np.broadcast_to(np.asarray(cost, dtype=float), (n,))
-    decisions = [d for d in rebalance_dates(returns.index, frequency) if returns.index.get_loc(d) + 1 >= lookback]
-    targets = {}
+    decisions = returns.index.get_indexer(rebalance_dates(returns.index, frequency))
+    decisions = decisions[decisions + 1 >= lookback]
+    targets = np.empty((decisions.size, n))
+    decided = {int(t): k for k, t in enumerate(decisions)}                    # day -> decision taken at its close
+    executed = {t + lag: k for t, k in decided.items() if t + lag < n_obs}    # day -> decision traded at its close
     w = np.zeros(n)
     held = np.zeros((n_obs, n))
-    gross = np.zeros(n_obs)
     costs = np.zeros(n_obs)
     turnover = np.zeros(n_obs)
-    decision_pos = {returns.index.get_loc(d): d for d in decisions}
-    pending = {}
-    for t in range(n_obs):
-        if t > 0:
-            port = w @ r[t]
-            gross[t] = port
-            if np.any(w != 0.0):
-                w = w * (1.0 + r[t]) / (1.0 + port)
-        if t in decision_pos:                          # decide at the close of t with data up to t
+    done = -1                                          # the weights held after the closes up to this day are final
+    for t in sorted({*decided, *executed, n_obs - 1}):
+        if w.any() and t > done:                       # drift from the last event to the close of t
+            growth = np.cumprod(1.0 + r[done + 1:t + 1], axis=0)
+            path = w * growth / (1.0 + (growth - 1.0) @ w)[:, None]
+            held[done + 1:t + 1] = path
+            w = path[-1]
+        if t in decided:                               # decide with the data and the weights known at the close of t
             window = r[t - lookback + 1:t + 1]
             target = np.asarray(allocator(window, w.copy()), dtype=float)
             if target.shape != (n,) or not np.isfinite(target).all():
@@ -78,20 +81,20 @@ def walk_forward_allocation(returns: pd.DataFrame, allocator: Callable[[np.ndarr
                 covariance = np.atleast_2d(np.cov(window, rowvar=False))
                 vol = np.sqrt(target @ covariance @ target * periods_per_year)
                 target = target * min(target_vol / vol, max_leverage) if vol > 0 else target
-            targets[decision_pos[t]] = target
-            if t + lag < n_obs:
-                pending[t + lag] = target
-        if t in pending:                               # execute at the close of t
-            target = pending.pop(t)
+            targets[decided[t]] = target
+        if t in executed:                              # execute at the close of t
+            target = targets[executed[t]]
             trade = np.abs(target - w)
             turnover[t] = trade.sum()
             costs[t] = c @ trade
-            w = target.copy()
-        held[t] = w
+            held[t] = w = target
+        done = t
+    gross = np.zeros(n_obs)
+    gross[1:] = np.einsum("ti,ti->t", held[:-1], r[1:])                       # yesterday's weights, today's returns
     daily = pd.DataFrame({"gross": gross, "costs": costs, "net": gross - costs, "turnover": turnover,
                           "leverage": np.abs(held).sum(axis=1)}, index=returns.index)
     return {"daily": daily, "weights": pd.DataFrame(held, index=returns.index, columns=returns.columns),
-            "targets": pd.DataFrame(targets, index=returns.columns).T}
+            "targets": pd.DataFrame(targets, index=returns.index[decisions], columns=returns.columns)}
 
 
 def break_even_multiplier(strategy: pd.DataFrame, benchmark: pd.DataFrame | None = None) -> float:

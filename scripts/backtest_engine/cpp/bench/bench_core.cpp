@@ -159,22 +159,11 @@ int main(int argc, char** argv) {
             s[t] = static_cast<std::int64_t>(t / 78);
         }
         auto breakout_plan = [&](int period) {
-            bt::BarOrders p;
-            const double nan = std::numeric_limits<double>::quiet_NaN();
+            bt::BarPlan p(n_bars);
             p.long_type.assign(n_bars, bt::kStop);
             p.short_type.assign(n_bars, bt::kStop);
-            p.long_price.assign(n_bars, nan);
-            p.short_price.assign(n_bars, nan);
-            p.long_qty.assign(n_bars, 1);
-            p.short_qty.assign(n_bars, 1);
-            p.long_stop.assign(n_bars, nan);
-            p.long_target.assign(n_bars, nan);
-            p.short_stop.assign(n_bars, nan);
-            p.short_target.assign(n_bars, nan);
             p.long_stop_offset.assign(n_bars, 2.0);
             p.short_stop_offset.assign(n_bars, 2.0);
-            p.long_exit.assign(n_bars, 0);
-            p.short_exit.assign(n_bars, 0);
             for (std::size_t t = 0; t < n_bars; ++t) {
                 double hi = h[t], lo = l[t];
                 for (int k = 1; k <= period && k <= static_cast<int>(t); ++k) {
@@ -192,7 +181,7 @@ int main(int argc, char** argv) {
         inst.commission = 2.05;
         inst.slippage_ticks = 1.0;
         inst.exit_on_session_close = true;
-        const bt::BarOrders plan = breakout_plan(20);
+        const bt::BarPlan plan = breakout_plan(20);
         ms = median_ms(repeats, [&] {
             const bt::BarResult r = bt::bar_backtest(o, h, l, c, s, plan, inst);
             double sum = 0.0;
@@ -200,13 +189,15 @@ int main(int argc, char** argv) {
             return sum + static_cast<double>(r.trades.size());
         }, checksum);
         row("bar_backtest", std::to_string(n_bars) + " bars, breakout plan", 1, ms, checksum);
-        std::vector<bt::BarOrders> plans;
+        std::vector<bt::BarPlan> plans;
         for (int period = 5; period < 5 + (quick ? 8 : 64); ++period) plans.push_back(breakout_plan(period));
+        const std::vector<bt::BarOrders> orders(plans.begin(), plans.end());
         for (int threads : thread_counts) {
             ms = median_ms(repeats, [&] {
-                const std::vector<bt::BarResult> rs = bt::bar_backtest_many(o, h, l, c, s, plans, inst, threads);
+                const bt::BarGrid grid = bt::bar_backtest_many(o, h, l, c, s, orders, inst, threads);
                 double sum = 0.0;
-                for (const bt::BarResult& r : rs) sum += r.pnl.back() + static_cast<double>(r.trades.size());
+                for (std::size_t j = 0; j < grid.n_plans; ++j)
+                    sum += grid.pnl[(j + 1) * grid.n_bars - 1] + static_cast<double>(grid.n_trades[j]);
                 return sum;
             }, checksum);
             row("bar_backtest_many", std::to_string(n_bars) + " bars x " + std::to_string(plans.size()) + " plans", threads, ms, checksum);

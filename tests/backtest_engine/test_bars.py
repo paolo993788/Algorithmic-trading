@@ -211,9 +211,9 @@ def test_input_validation():
         bl.run(bars, bl.empty_plan(bars.index), INDEX)
     bars = frame([(100, 101, 99, 100), (100, 101, 99, 100)])
     plan = plan_with(bars, long_type=[2, 0])  # stop entry without a price
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         bl.run(bars, plan, INDEX)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         bl.run(bars, bl.empty_plan(bars.index), INDEX.with_(slippage_ticks=1.0, tick_size=0.0))
 
 

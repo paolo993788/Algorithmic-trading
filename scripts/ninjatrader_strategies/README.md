@@ -1,4 +1,4 @@
-# NinjaTrader 8 strategies generated from the research library
+# NinjaTrader 8 strategies of the research library
 
 <div align="justify">
 
@@ -9,16 +9,15 @@ with the Python backtest trade by trade.
 
 | File | Strategy | Python rules | Bars |
 | :--- | :--- | :--- | :--- |
-| `BtDonchianBreakout.cs` | Channel breakout with an ATR stop and a channel trailing exit (Turtle system 1) | `bars.donchian_breakout_plan` | daily (or any) |
-| `BtRsi2MeanReversion.cs` | RSI(2) below 10 above the 200-bar average, exit above the 5-bar average (Connors and Alvarez) | `bars.rsi2_plan` | daily |
-| `BtOpeningRangeBreakout.cs` | First-bar direction, stop at the first bar's extreme, target in R multiples, exit on session close (Zarattini and Aziz) | `bars.opening_range_breakout_plan` | intraday (5-minute in the paper) |
-| `BtTurnOfMonth.cs` | Long from the open of the last weekday of the month to the open after the third trading day (Lakonishok and Smidt) | `bars.turn_of_month_plan` | daily |
+| `BtDonchianBreakout.cs` | Channel breakout with an ATR stop and a channel trailing exit (Turtle system 1) | `bars.plans.donchian_breakout` | daily (or any) |
+| `BtRsi2MeanReversion.cs` | RSI(2) below 10 above the 200-bar average, exit above the 5-bar average (Connors and Alvarez) | `bars.plans.rsi2` | daily |
+| `BtOpeningRangeBreakout.cs` | First-bar direction, stop at the first bar's extreme, target in R multiples, exit on session close (Zarattini and Aziz) | `bars.plans.opening_range_breakout` | intraday (5-minute in the paper) |
+| `BtTurnOfMonth.cs` | Long from the open of the last weekday of the month to the open after the third trading day (Lakonishok and Smidt) | `bars.plans.turn_of_month` | daily |
 
-The files are **generated**: `python -m backtest_engine.ninjatrader --write scripts/ninjatrader_strategies` rewrites
-them from the templates in `backtest_engine/ninjatrader.py`, and `tests/backtest_engine/test_ninjatrader.py` fails
-when they drift from the templates. Parameters other than the defaults are set in the platform's strategy dialog;
-`ninjatrader.render_strategy(name, params)` writes a file with other defaults (the notebook writes its chosen
-configurations to `outputs/ninjatrader/`).
+The files are the sources of the strategies, with the defaults of the Python rules:
+`tests/backtest_engine/ninjatrader/test_scripts.py` fails when a default differs or a parameter of a rule has no
+property. Other parameters are set in the platform's strategy dialog, or written as new defaults by
+`ninjatrader.scripts.render(name, params)`: the notebook writes its chosen configurations to `outputs/ninjatrader/`.
 
 ## Requirements
 
@@ -37,20 +36,23 @@ configurations to `outputs/ninjatrader/`).
    property in NinjaTrader.
 3. *New > Strategy Analyzer*, choose the instrument, the data series (daily bars for the first, second and fourth
    strategy; 5-minute bars with the session's trading-hours template, for example *US Equities RTH*, for the third),
-   the strategy and its parameters, and run the backtest. Leave the strategy's fill settings as generated:
+   the strategy and its parameters, and run the backtest. Leave the strategy's fill settings as they are:
    `Calculate.OnBarClose`, order fill resolution *Standard*, `IsFillLimitOnTouch` false, `TimeInForce` Gtc, slippage
    in ticks as in Python.
 4. Right-click the *Trades* tab, *Export*, save the CSV, and in Python:
 
 ```python
-from backtest_engine import bars, ninjatrader as nt
+from backtest_engine.bars import engine, plans
+from backtest_engine.bars.instruments import INSTRUMENTS
+from backtest_engine.ninjatrader import files
+from backtest_engine.ninjatrader.reconciliation import reconcile
 
-bars_nt = nt.read_export("data/ninjatrader/ES 03-24.Last.txt")   # Tools > Historical Data > Export
-inst = bars.INSTRUMENTS["ES"]
-result = bars.run(bars_nt, bars.donchian_breakout_plan(bars_nt, inst), inst)
-theirs = nt.read_strategy_analyzer_trades("data/ninjatrader/trades.csv")
-report = nt.reconcile_trades(result.trades, theirs)
-print(report["summary"]); print(report["matched"].query("not prices_agree"))
+bars = files.read_bars("data/ninjatrader/ES 03-24.Last.txt")  # Tools > Historical Data > Export
+inst = INSTRUMENTS["ES"]
+result = engine.run(bars, plans.donchian_breakout(bars, inst), inst)
+report = reconcile(result.trades, files.read_trades("data/ninjatrader/trades.csv"))
+print(report["summary"])
+print(report["matched"].query("not prices_agree"))
 ```
 
 The Python bars must be the platform's own bars (export them with *Tools > Historical Data > Export*, which writes
@@ -61,9 +63,9 @@ the bar's close), on the same trading-hours template, with the same slippage and
 
 | Name | Format | Description |
 | :--- | :--- | :--- |
-| Historical bars | NinjaTrader export (`.txt`, semicolon-separated) | Read by `ninjatrader.read_export`; written by `ninjatrader.write_export` for import into the platform (*Tools > Historical Data > Import*). |
-| Strategy Analyzer trade list | CSV | Read by `ninjatrader.read_strategy_analyzer_trades` (columns Trade-#, Market pos., Qty, Entry price, Exit price, Entry time, Exit time, Profit, Commission, MAE, MFE, Bars, ...). |
-| Reconciliation | `dict` of DataFrames | `ninjatrader.reconcile_trades`: matched trades with price and profit differences, unmatched trades on either side, a summary. |
+| Historical bars | NinjaTrader export (`.txt`, semicolon-separated) | Read by `ninjatrader.files.read_bars`; written by `ninjatrader.files.write_bars` for import into the platform (*Tools > Historical Data > Import*). |
+| Strategy Analyzer trade list | CSV | Read by `ninjatrader.files.read_trades` (columns Trade-#, Market pos., Qty, Entry price, Exit price, Entry time, Exit time, Profit, Commission, MAE, MFE, Bars, ...). |
+| Reconciliation | `dict` of DataFrames | `ninjatrader.reconciliation.reconcile`: matched trades with price and profit differences, unmatched trades on either side, a summary. |
 
 Market data exported from the platform is licensed by the data vendor: keep it in `data/` (ignored by Git) and never
 commit it.
@@ -97,13 +99,13 @@ zero; ATR stop distances are converted to an integer number of ticks before subm
 
 ## Verification
 
-- `python -m pytest tests/backtest_engine/test_bars.py tests/backtest_engine/test_ninjatrader.py`: fill rules on
-  hand-built bars, C++ against the Python reference on random order plans, accounting identities, NinjaTrader-exact
-  indicators, no look-ahead of every plan, the export round trip, the trade-list parser and the reconciliation,
-  and the generated files in sync with the templates.
+- `python -m pytest tests/backtest_engine/bars tests/backtest_engine/ninjatrader`: fill rules on hand-built bars,
+  C++ against the Python reference on random order plans, accounting identities, NinjaTrader-exact indicators, no
+  look-ahead of every plan, the round trip of the exported files, the trade-list parser and the reconciliation, and
+  the defaults of the strategies against those of the Python rules.
 - The C# sources could not be compiled in the development environment (no NinjaTrader installation). They follow
   the NinjaScript strategy skeleton generated by the platform's wizard; report compilation errors as issues.
-- Parity with the platform has to be checked on your installation with `reconcile_trades`: the tests check the
+- Parity with the platform has to be checked on your installation with `reconcile`: the tests check the
   Python side against its own specification, not against NinjaTrader.
 
 ## References

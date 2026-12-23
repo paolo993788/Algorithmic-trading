@@ -63,7 +63,7 @@ The figures report historical backtests under the execution and cost assumptions
   <img alt="Growth of 1 in three currency style portfolios after costs, 1999–2025, one plot per style. Carry ends at 2.38, with a Sharpe ratio of 0.66 through 2012 and 0.12 since; momentum ends at 0.88 (0.05 and −0.21) and value at 1.11 (0.10 and 0.04)." src="docs/figures/fx_styles-light.png">
 </picture>
 
-The command `python -m backtest_engine.readme_figures` uses the research engine and saves light and dark PNGs in `docs/figures/`. The [source-data manifest](docs/figures/source-sha256.txt) records the inputs used for these figures.
+The command `python -m backtest_engine.charts.readme` uses the research engine and saves light and dark PNGs in `docs/figures/`. The [source-data manifest](docs/figures/source-sha256.txt) records the inputs used for these figures.
 
 [Figure generation and provenance](docs/figure-style.md#reproducing-the-figures)
 
@@ -72,7 +72,7 @@ The command `python -m backtest_engine.readme_figures` uses the research engine 
 | Item | Question | Data |
 | :--- | :--- | :--- |
 | [`scripts/backtest_engine`](scripts/backtest_engine/README.md) (library) | Reusable C++/Python engines: Kalman filter, pairs and momentum backtests, parallel grids, CSCV/PBO, stationary bootstrap, walk-forward estimation, portfolio risk controls, VaR/ES and stress tests, futures contracts (calendars, rolls, tradable returns, carry), data-snooping tests (Reality Check, SPA, Romano-Wolf), break tests and purged cross-validation, portfolio construction (Ledoit-Wolf covariance, risk budgeting, minimum variance, maximum diversification and maximum Sharpe, Euler risk decomposition, walk-forward rebalancing with costs), bar engine with NinjaTrader's fill model and platform-ready strategies, NinjaTrader bridge (data files, trade lists, reconciliation, NinjaScript generation) | FRED (EIA, Federal Reserve, Nasdaq, S&P), ECB and EIA API loaders; NinjaTrader exports |
-| [`scripts/ninjatrader_strategies`](scripts/ninjatrader_strategies/README.md) | Generated NinjaScript (C#) strategies for NinjaTrader 8, rule for rule the strategies of `backtest_engine.bars`, with the installation, backtest and reconciliation procedure | NinjaTrader historical data |
+| [`scripts/ninjatrader_strategies`](scripts/ninjatrader_strategies/README.md) | NinjaScript (C#) strategies for NinjaTrader 8, rule for rule the order plans of `backtest_engine.bars`, with the installation, backtest and reconciliation procedure | NinjaTrader historical data |
 | [Learning notes](docs/learning/README.md) | Teaching companion: intuition, derivations, code mapping, interview questions and exercises for each module: [futures, rolls and carry](docs/learning/futures/futures_rolls_and_carry.md); [data snooping and multiple testing](docs/learning/statistics/data_snooping_and_multiple_testing.md); [portfolio construction under estimation error](docs/learning/portfolio/portfolio_construction.md); [bar strategies and platform export](docs/learning/execution/bar_strategies_and_platform_export.md) | |
 | [Investment committee review of a two-sleeve fund](notebooks/case_studies/multi_strategy_investment_committee.ipynb) | Should the committee launch a fund combining trend and relative value, at what size and under which limits? | ECB reference rates, EIA spot prices |
 | [Currency style premia](notebooks/case_studies/fx_style_premia.ipynb) | Should a euro-based fund run a G10 carry, momentum and value overlay, and can risk management tame carry crashes? | ECB reference rates, OECD 3-month rates (FRED), VIX |
@@ -101,13 +101,14 @@ flowchart TD
 
 | Component | Source | Responsibility |
 | :--- | :--- | :--- |
-| Data and instruments | [`data.py`](scripts/backtest_engine/backtest_engine/data.py), [`futures.py`](scripts/backtest_engine/backtest_engine/futures.py), [`universes.py`](scripts/backtest_engine/backtest_engine/universes.py) | Market data, futures rolls and investment universes. |
-| Strategies and execution | [`strategies.py`](scripts/backtest_engine/backtest_engine/strategies.py), [`bars.py`](scripts/backtest_engine/backtest_engine/bars.py), [`cointegration.py`](scripts/backtest_engine/backtest_engine/cointegration.py), [`fx_factors.py`](scripts/backtest_engine/backtest_engine/fx_factors.py) | Signals, statistical arbitrage, bar-based execution and currency factors. |
-| Portfolio construction | [`allocation.py`](scripts/backtest_engine/backtest_engine/allocation.py), [`covariance.py`](scripts/backtest_engine/backtest_engine/covariance.py), [`portfolio.py`](scripts/backtest_engine/backtest_engine/portfolio.py), [`rebalance.py`](scripts/backtest_engine/backtest_engine/rebalance.py) | Allocation, covariance estimation, risk budgets and rebalancing. |
-| Validation | [`validation.py`](scripts/backtest_engine/backtest_engine/validation.py), [`cross_validation.py`](scripts/backtest_engine/backtest_engine/cross_validation.py), [`metrics.py`](scripts/backtest_engine/backtest_engine/metrics.py), [`reference.py`](scripts/backtest_engine/backtest_engine/reference.py) | Out-of-sample tests, multiple-testing adjustments and performance measures. |
-| Platform integration | [`ninjatrader.py`](scripts/backtest_engine/backtest_engine/ninjatrader.py) | NinjaScript export and trade reconciliation. |
-| Numerical core | [C++ source](scripts/backtest_engine/cpp/) | Numerical kernels and native bindings. |
-| Visualisation | [`figstyle.py`](scripts/backtest_engine/backtest_engine/figstyle.py), [`readme_figures.py`](scripts/backtest_engine/backtest_engine/readme_figures.py) | Figure styling and reproducible research outputs. |
+| Data | [`data/`](scripts/backtest_engine/backtest_engine/data) | One loader for each source (FRED, ECB, EIA, exports of the platform) and synthetic stand-ins with the same functions. |
+| Strategies | [`strategies/`](scripts/backtest_engine/backtest_engine/strategies), [`bars/`](scripts/backtest_engine/backtest_engine/bars) | Momentum, pairs trading, cointegration and currency styles; rules on open, high, low and close bars. |
+| Futures | [`futures/`](scripts/backtest_engine/backtest_engine/futures) | Calendars, rolls, tradable returns, carry and profit of futures contracts. |
+| Portfolio | [`portfolio/`](scripts/backtest_engine/backtest_engine/portfolio) | Covariance estimation, allocation rules, rebalancing, risk and its controls. |
+| Evaluation | [`evaluation/`](scripts/backtest_engine/backtest_engine/evaluation) | Performance, tests against data snooping and overfitting, cross-validation. |
+| Platform | [`ninjatrader/`](scripts/backtest_engine/backtest_engine/ninjatrader), [strategies in C#](scripts/ninjatrader_strategies/) | Files, trade lists and strategies of NinjaTrader 8. |
+| Numerical core | [C++ source](scripts/backtest_engine/cpp/), [`reference/`](scripts/backtest_engine/backtest_engine/reference) | Numerical kernels and native bindings; the same engines in plain Python, for the tests. |
+| Figures | [`charts/`](scripts/backtest_engine/backtest_engine/charts) | Style, shared elements, one module with the figures of each notebook, and the figures of this page. |
 | Validation suite | [Python tests](tests/backtest_engine/), [C++ tests](scripts/backtest_engine/cpp/tests/), [benchmarks](scripts/backtest_engine/cpp/bench/) | Numerical and implementation checks, timings. |
 
 Implementation and installation details: [package documentation](scripts/backtest_engine/README.md).
@@ -134,13 +135,24 @@ The notebooks are stored with the outputs of a full run on official data (Decemb
 
 ```text
 .
-├── scripts/backtest_engine/   C++ engine (cpp/), Python package, build and dependency files
-├── scripts/ninjatrader_strategies/  generated NinjaScript strategies for NinjaTrader 8 and the reconciliation procedure
-├── notebooks/                 case_studies/, statistical_arbitrage/, trend_following/, strategy_validation/, portfolio_construction/, bar_strategies/, r_crosschecks/ (R)
-├── tests/backtest_engine/     validation suite (pytest)
-├── docs/                      learning notes (learning/), figure guide, README charts, project README template and publishing workflow
-├── data/                      download cache and NinjaTrader exports (ignored by Git) and small examples
-└── outputs/                   generated figures, tables and memos (ignored by Git)
+├── notebooks/                       one folder for each area of research, checks in R
+├── scripts/backtest_engine/         package, C++ engine (cpp/), dependency files and documentation
+│   └── backtest_engine/
+│       ├── data/                    one loader for each source, synthetic data
+│       ├── strategies/              momentum, pairs trading, cointegration, currency styles
+│       ├── bars/                    order plans on bars and simulation of their fills
+│       ├── ninjatrader/             files, trade lists and strategies of the platform
+│       ├── futures/                 calendars, rolls, returns, positions, Schwartz-Smith model
+│       ├── portfolio/               covariance, allocation, rebalancing, risk and its controls
+│       ├── evaluation/              performance, overfitting, data snooping, cross-validation
+│       ├── reference/               the engines in plain Python, for the tests
+│       ├── charts/                  style, one module with the figures of each notebook, README figures
+│       └── notebook.py              start of a notebook, timings
+├── scripts/ninjatrader_strategies/  strategies in C# for NinjaTrader 8 and the reconciliation procedure
+├── tests/backtest_engine/           one test file for each module, in the same folders
+├── docs/                            learning notes (learning/), figure guide, templates, publishing workflow
+├── data/                            download cache and exports of the platform (ignored by Git)
+└── outputs/                         generated figures, tables and memos (ignored by Git)
 ```
 
 ## Roadmap
@@ -150,6 +162,7 @@ Rebuild the momentum and pairs studies on tradable futures returns with the new 
 ## Conventions
 
 - Each project documents its purpose, inputs, outputs and exact run command, following the [project README template](docs/script-template.md).
+- Notebooks tell, modules compute: a cell takes one step, the calculations are in the module of the topic and the figures in the module of `charts/` with the name of the notebook.
 - Signals use only information available at the decision time; execution lags and transaction costs are explicit parameters, and tests check the absence of look-ahead.
 - Parameters are chosen in sample and evaluated out of sample; the number of configurations tried is reported together with overfitting diagnostics.
 - Simulations and bootstraps use a fixed, documented random seed.
@@ -158,7 +171,7 @@ Rebuild the momentum and pairs studies on tradable futures returns with the new 
 
 ## Development workflow
 
-Changes follow the [publishing workflow](docs/publishing.md). Every pull request runs the [CI workflow](.github/workflows/ci.yml): lint, the Python tests on Python 3.10-3.12, the C++ tests with GCC and Clang and under sanitizers, and every Python notebook offline on synthetic data. The [`CLAUDE.md`](CLAUDE.md) file provides project instructions for [Claude Code](https://claude.com/claude-code), so that AI-assisted contributions meet the same standards.
+Changes follow the [publishing workflow](docs/publishing.md). Every pull request runs the [CI workflow](.github/workflows/ci.yml): layout and lint of the code (`ruff.toml`), the Python tests on Python 3.10-3.12, the C++ tests with GCC and Clang and under sanitizers, and every Python notebook offline on synthetic data. The [`CLAUDE.md`](CLAUDE.md) file provides project instructions for [Claude Code](https://claude.com/claude-code), so that AI-assisted contributions meet the same standards.
 
 ## Disclaimer
 

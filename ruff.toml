@@ -1,0 +1,12 @@
+# Layout and order of the code. Before a commit:  ruff check --fix . && ruff format .
+line-length = 100
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "I", "W"]  # errors of style, unused names, order of the imports, white space
+
+[lint.isort]
+known-first-party = ["backtest_engine"]
+
+[format]
+preview = true  # a list or a dictionary that is the only argument stays next to its parenthesis

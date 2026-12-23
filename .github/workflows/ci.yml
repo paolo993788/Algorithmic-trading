@@ -1,4 +1,4 @@
-# Continuous integration: lint, Python tests, standalone C++ tests (strict warnings and sanitizers) and an offline
+# Continuous integration: layout of the code, Python tests, standalone C++ tests (strict warnings and sanitizers) and an offline
 # smoke test of every Python notebook on synthetic data. No credentials are needed and no market data is downloaded.
 name: CI
 
@@ -16,6 +16,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  layout:
+    name: Layout and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install the pinned version of ruff
+        run: python -m pip install "$(grep '^ruff==' scripts/backtest_engine/requirements-lock.txt)"
+      - name: Errors, unused names and order of the imports
+        run: ruff check --output-format github .
+      - name: Layout
+        run: ruff format --diff .
+
   python:
     name: Python ${{ matrix.python }} (${{ matrix.deps }} dependencies)
     runs-on: ubuntu-24.04
@@ -46,8 +62,6 @@ jobs:
             python -m pip install -r scripts/backtest_engine/requirements.txt -r scripts/backtest_engine/requirements-dev.txt
           fi
           python -m pip install -e scripts/backtest_engine
-      - name: Lint (pyflakes rules)
-        run: ruff check --select F scripts tests
       - name: Tests
         run: python -m pytest tests/backtest_engine -q -rs
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "backtest-engine"
 version = "0.1.0"
-description = "C++-accelerated backtesting of pairs trading and time-series momentum with overfitting diagnostics"
+description = "Backtests of systematic trading strategies with engines in C++ and tests against overfitting"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -15,5 +15,5 @@ dependencies = [
     "pandas>=2.0",
 ]
 
-[tool.setuptools]
-packages = ["backtest_engine"]
+[tool.setuptools.packages.find]
+include = ["backtest_engine*"]

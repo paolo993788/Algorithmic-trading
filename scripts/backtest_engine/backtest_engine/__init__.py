@@ -1,20 +1,21 @@
-"""C++-accelerated backtesting of systematic trading strategies.
+"""Backtests of systematic trading strategies, with engines in C++.
 
-The compiled extension ``backtest_engine._core`` contains the Kalman filter,
-the pairs-trading and time-series momentum backtests (single horizon and
-horizon ensemble with a portfolio volatility target), parallel parameter
-grids, combinatorially symmetric cross-validation and the stationary
-bootstrap. The Python modules provide reference implementations, walk-forward
-estimation, cointegration tests, performance metrics (including the deflated
-Sharpe ratio), portfolio risk controls (volatility targeting, drawdown
-control, VaR/ES, stress tests), currency factor strategies, a futures layer
-(exchange calendars, roll schedules, adjusted continuous series, tradable
-returns, carry, contract P&L) with the Schwartz-Smith model used to validate
-it, loaders for official data from FRED, the ECB and the EIA, a bar engine
-(``cpp/bars.hpp``, ``bars``) that simulates order plans on OHLC bars with the
-execution model of NinjaTrader 8 together with four platform-ready strategies,
-and a NinjaTrader bridge (``ninjatrader``: data files, trade lists,
-reconciliation and NinjaScript code generation).
+In reading order:
+
+- `data`: official loaders by source, and synthetic stand-ins with the same functions;
+- `strategies`: momentum, pairs trading with a Kalman filter, cointegration and currency styles;
+- `bars`: rules on open, high, low and close bars with the fills of a trading platform;
+- `ninjatrader`: data files, trade lists and strategies for NinjaTrader 8;
+- `futures`: calendars, rolls, tradable returns, carry and profit of futures contracts;
+- `portfolio`: covariances, allocation rules, rebalancing, risk and its controls;
+- `evaluation`: performance, tests against data snooping and overfitting, cross-validation;
+- `charts`: style, shared elements and one module with the figures of each notebook;
+- `notebook`: what every notebook does at the start, after a chart and after a table;
+- `reference`: the engines in plain Python, to check the compiled ones.
+
+The compiled extension `backtest_engine._core` has the engines: the Kalman filter, the backtests of
+pairs and momentum with their parameter grids, the simulation of orders on bars, the combinatorial
+cross-validation and the stationary bootstrap.
 """
 
 __version__ = "0.1.0"
@@ -26,8 +27,6 @@ except ImportError as exc:  # pragma: no cover - depends on the local build
     _IMPORT_ERROR = exc
 else:
     _IMPORT_ERROR = None
-
-HAS_CPP = _core is not None
 
 
 def require_cpp():

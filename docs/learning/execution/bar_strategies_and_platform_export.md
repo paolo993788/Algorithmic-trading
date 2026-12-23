@@ -92,20 +92,22 @@ values, and `BarsRequiredToTrade` is set to the same warm-up in the generated Ni
 - The exit on session close fills at the last bar's close.
 - One entry per direction; an opposite entry reverses at one fill; entry orders live for one bar (the platform's
   basic overloads), so plans resubmit them every bar.
-- Order prices are rounded half away from zero to the tick grid in Python and in the generated NinjaScript; ATR
+- Order prices are rounded half away from zero to the tick grid in Python and in the NinjaScript; ATR
   distances become an integer number of ticks.
 
 ## 6. Mapping to functions and tests
 
+The modules are in `backtest_engine.bars` and `backtest_engine.ninjatrader`; the tests in the folders with the same names.
+
 | Concept | Function | Test |
 | :--- | :--- | :--- |
-| Engine | `bt::bar_backtest`, `bt::bar_backtest_many` (`cpp/bars.hpp`), `reference.bar_backtest` | `test_bars.py::test_matches_reference_on_random_plans`; C++ `test_bar_fill_rules_and_accounting` |
+| Engine | `bt::bar_backtest`, `bt::bar_backtest_many` (`cpp/bars.hpp`), `reference.bars.bar_backtest` | `test_engine.py::test_matches_reference_on_random_plans`; C++ `test_bar_fill_rules_and_accounting` |
 | Fill rules | as above | `test_market_entry_and_exit_with_slippage_and_commission`, `test_stop_entry_fills_at_stop_price_or_at_a_gapped_open`, `test_limit_entry_needs_a_trade_through_unless_on_touch`, `test_intrabar_path_decides_between_stop_and_target`, `test_protective_stop_gap_and_entry_bar_rule`, `test_session_close_exit_reversal_and_one_entry_per_direction` |
-| Accounting | `bars.run`, `bars.trade_statistics` | `test_pnl_identity_and_trade_sums`, `test_run_many_equals_single_runs_and_threads` |
-| Indicators | `bars.nt_sma`, `nt_max`, `nt_min`, `nt_rsi`, `nt_atr`, `round_to_tick` | `test_indicators_match_their_definitions`, `test_wilder_averages_bar_by_bar`, `test_round_to_tick_half_away_from_zero` |
-| Plans | `bars.donchian_breakout_plan`, `rsi2_plan`, `opening_range_breakout_plan`, `turn_of_month_plan` | `test_plans_have_no_look_ahead`, `test_donchian_orders_are_on_the_right_side_and_ticks`, `test_donchian_profits_on_strong_trends_and_reverses`, `test_rsi2_rules`, `test_turn_of_month_calendar`, `test_opening_range_breakout_rules_power_and_fill_optimism` |
-| Platform files | `ninjatrader.read_export`, `write_export`, `read_strategy_analyzer_trades`, `reconcile_trades` | `test_ninjatrader.py` |
-| NinjaScript | `ninjatrader.render_strategy`, `write_strategies`, `scripts/ninjatrader_strategies/*.cs` | `test_generated_strategies_are_committed_and_in_sync`, `test_rendered_sources_carry_parameters_and_rules` |
+| Accounting | `engine.run`, `engine.trade_statistics` | `test_pnl_identity_and_trade_sums`, `test_trade_list_and_statistics_of_a_known_case`, `test_run_many_equals_single_runs_and_threads` |
+| Indicators | `indicators.sma`, `highest`, `lowest`, `rsi`, `atr`; `instruments.round_to_tick` | `test_indicators_match_their_definitions`, `test_wilder_averages_bar_by_bar`, `test_round_to_tick_half_away_from_zero` |
+| Plans | `plans.donchian_breakout`, `rsi2`, `opening_range_breakout`, `turn_of_month` | `test_plans_have_no_look_ahead`, `test_donchian_orders_are_on_the_right_side_and_ticks`, `test_donchian_profits_on_strong_trends_and_reverses`, `test_rsi2_rules`, `test_turn_of_month_calendar`, `test_opening_range_breakout_rules_power_and_fill_optimism` |
+| Platform files | `files.read_bars`, `write_bars`, `read_trades`, `write_trades`; `reconciliation.reconcile` | `test_files.py`, `test_reconciliation.py` |
+| NinjaScript | `scripts/ninjatrader_strategies/*.cs`; `scripts.render`, `write` | `test_defaults_are_those_of_the_plan`, `test_other_defaults_keep_the_type_of_the_property` |
 
 ## 7. Python or C++
 
@@ -128,7 +130,7 @@ Python reference exists for the tests, not for research runs.
 - **Fill optimism** (section 2): mitigate with slippage, the platform's High fill resolution on tick or 1-minute
   data, or a Monte Carlo over intrabar paths consistent with the bar.
 - **Ambiguous platform rules**: the tie between the open-high and open-low distances, the exit-on-close price and
-  bracket fills on the entry bar are documented choices; `reconcile_trades` reports where the platform disagrees.
+  bracket fills on the entry bar are documented choices; `reconcile` reports where the platform disagrees.
 - **Wrong-side orders**: a sell stop above the market is rejected by the platform; plans cap protective stops at one
   tick beyond the close and place breakout stops one tick beyond the channel, so the same guard is in both engines.
 - **Session templates**: the platform's `IsFirstBarOfSession` depends on the trading-hours template; the Python
@@ -155,7 +157,7 @@ Python reference exists for the tests, not for research runs.
 ## 11. Exercises
 
 1. (Level 1) Build a three-bar example where a limit entry fills at the open and its target fills on the same bar.
-   Check it with `bars.run` and by hand.
+   Check it with `engine.run` and by hand.
 2. (Level 2) Add a time stop (exit after $k$ bars) to the Donchian plan without changing the engine, by setting the
    exit flag from the entry signals, and explain why a plan cannot know the entry bar in general. What engine change
    would be needed?

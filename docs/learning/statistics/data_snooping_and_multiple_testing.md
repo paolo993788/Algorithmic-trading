@@ -2,7 +2,7 @@
 
 <div align="justify">
 
-Learning note for [`backtest_engine.validation`](../../../scripts/backtest_engine/backtest_engine/validation.py), [`backtest_engine.cross_validation`](../../../scripts/backtest_engine/backtest_engine/cross_validation.py) and the joint stationary bootstrap in [`cpp/overfitting.hpp`](../../../scripts/backtest_engine/cpp/overfitting.hpp).
+Learning note for [`backtest_engine.evaluation`](../../../scripts/backtest_engine/backtest_engine/evaluation) and the joint stationary bootstrap in [`cpp/overfitting.hpp`](../../../scripts/backtest_engine/cpp/overfitting.hpp).
 
 The research note that applies them is [`notebooks/strategy_validation/data_snooping_and_multiple_testing.ipynb`](../../../notebooks/strategy_validation/data_snooping_and_multiple_testing.ipynb).
 
@@ -224,14 +224,14 @@ A label that uses returns from $t_0$ to $t_1$ contains information from that who
 | :--- | :--- | :--- |
 | Joint stationary bootstrap of means | `_core.stationary_bootstrap_means`, `bt::StationaryBlocks` (C++) | Stream $(seed, b)$ per replicate: bitwise identical for any thread count |
 | Bootstrap index stream (for references and tests) | `_core.stationary_bootstrap_indices` | Same generator as the bootstrap of the Sharpe ratio |
-| $\hat\omega^2$ (bootstrap variance) | `stationary_bootstrap_variance` | FFT autocovariances, exact formula above |
-| Block length $L^\ast$ | `optimal_block_length` | Politis-White with the 2009 correction |
-| RC, SPA, Romano-Wolf, naive | `SnoopingTest.reality_check`, `.spa`, `.romano_wolf`, `.naive`, `.summary` | One set of draws for all; constant strategies dropped and listed |
+| $\hat\omega^2$ (bootstrap variance) | `dependence.stationary_bootstrap_variance` | FFT autocovariances, exact formula above |
+| Block length $L^\ast$ | `dependence.optimal_block_length` | Politis-White with the 2009 correction |
+| RC, SPA, Romano-Wolf, naive | `snooping.SnoopingTest`: `.reality_check`, `.spa`, `.romano_wolf`, `.naive`, `.summary` | One set of draws for all; constant strategies dropped and listed |
 | Null distributions (for charts) | `SnoopingTest.null_max_t(recentring)` | `upper` also gives the Romano-Wolf first-step null |
-| Effective trials | `SnoopingTest.effective_trials`, `effective_number_of_trials(method)` | Bootstrap and Gaussian estimates |
-| DSR with effective trials | `metrics.deflated_sharpe_ratio(..., n_trials=)` | Report both counts |
-| Break test | `sup_wald_break` | Newey-West long-run variance, simulated $p$-value |
-| Episode dependence | `episode_dependence` | Sharpe ratio after removing the best or worst periods |
+| Effective trials | `SnoopingTest.effective_trials`, `overfitting.effective_number_of_trials(method)` | Bootstrap and Gaussian estimates |
+| DSR with effective trials | `overfitting.deflated_sharpe_ratio(..., n_trials=)` | Report both counts |
+| Break test | `stability.sup_wald_break` | Newey-West long-run variance, simulated $p$-value |
+| Episode dependence | `stability.episode_dependence` | Sharpe ratio after removing the best or worst periods |
 | Purged and combinatorial CV | `cross_validation.purged_kfold`, `combinatorial_purged_splits`, `number_of_paths` | Integer positions or timestamps |
 
 ## 7. Python or C++?

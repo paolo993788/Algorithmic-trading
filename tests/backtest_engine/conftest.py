@@ -1,10 +1,14 @@
-"""Fall back to the source folder when backtest_engine is not installed (the
-C++ extension must still have been built in place)."""
+"""Set-up shared by the tests: charts are drawn without a screen and closed after each test."""
 
-import sys
-from pathlib import Path
+import matplotlib
+import matplotlib.pyplot as plt
+import pytest
 
-try:
-    import backtest_engine  # noqa: F401
-except ImportError:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "backtest_engine"))
+matplotlib.use("Agg")
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    with plt.rc_context():
+        yield
+    plt.close("all")

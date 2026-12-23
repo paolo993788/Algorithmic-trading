@@ -4,10 +4,11 @@
 
 Learning note for:
 
-- [`backtest_engine.covariance`](../../../scripts/backtest_engine/backtest_engine/covariance.py): sample, EWMA and Ledoit-Wolf covariance;
-- [`backtest_engine.allocation`](../../../scripts/backtest_engine/backtest_engine/allocation.py): allocation rules and Euler risk decomposition;
-- [`backtest_engine.rebalance`](../../../scripts/backtest_engine/backtest_engine/rebalance.py): walk-forward rebalancing with drift, lag, costs and a volatility target;
-- [`backtest_engine.universes`](../../../scripts/backtest_engine/backtest_engine/universes.py): the multi-asset universe.
+- [`backtest_engine.portfolio.covariance`](../../../scripts/backtest_engine/backtest_engine/portfolio/covariance.py): sample, EWMA and Ledoit-Wolf covariance;
+- [`backtest_engine.portfolio.allocation`](../../../scripts/backtest_engine/backtest_engine/portfolio/allocation.py) and [`optimizer`](../../../scripts/backtest_engine/backtest_engine/portfolio/optimizer.py): the allocation rules and their constrained problems;
+- [`backtest_engine.portfolio.risk`](../../../scripts/backtest_engine/backtest_engine/portfolio/risk.py): Euler risk decomposition;
+- [`backtest_engine.portfolio.rebalance`](../../../scripts/backtest_engine/backtest_engine/portfolio/rebalance.py): walk-forward rebalancing with drift, lag, costs and a volatility target;
+- [`backtest_engine.data.multi_asset`](../../../scripts/backtest_engine/backtest_engine/data/multi_asset.py): the multi-asset universe.
 
 The research note that applies them is [`notebooks/portfolio_construction/portfolio_construction_under_estimation_error.ipynb`](../../../notebooks/portfolio_construction/portfolio_construction_under_estimation_error.ipynb).
 
@@ -75,7 +76,7 @@ The rules give these weights. The risk-contribution column gives each asset's sh
 | Maximum diversification | 21.5 / 67.0 / 11.5 | 5.70% | 35.3 / 41.2 / 23.5 | 1.71 | 0.48 |
 | Maximum Sharpe | 25.5 / 72.6 / 1.8 | 5.44% | 45.8 / 52.2 / 2.0 | 1.62 | 0.51 |
 
-Things to notice (all computed with `backtest_engine.allocation`):
+Things to notice (all computed with `backtest_engine.portfolio`):
 
 - **1/N is not equal risk.** Commodities (C) are a third of the capital and 59% of the risk; bonds a third of the capital and 2% of the risk.
 - **ERC equalises the risk contributions exactly**, at 33.3% each.
@@ -135,7 +136,7 @@ $$\hat\mu_{BS}=(1-\phi)\hat\mu+\phi\thinspace\mu_0\mathbf 1,\qquad \phi=\frac{N+
 
 with $\mu_0$ the mean return of the minimum-variance portfolio.
 
-**Walk-forward backtest** (`rebalance.walk_forward_allocation`).
+**Walk-forward backtest** (`rebalance.walk_forward`).
 
 - At each decision date $d$, the rule receives the last $L$ returns up to $d$ and returns targets $w^\ast_d$.
 - With a volatility target $\tau$, the targets are scaled by $\min(\tau/\hat\sigma_p(w^\ast_d),\thinspace\ell_{\max})$, where $\hat\sigma_p$ is annualised and $\ell_{\max}$ is the leverage cap.
@@ -242,7 +243,7 @@ $$\delta^\ast=\frac{E\Vert S-\Sigma\Vert^2-E\langle F-\Sigma,\thinspace S-\Sigma
 
 - **Numerator.** The first term is the total variance of the sample covariance, $\sum_{ij}\mathrm{Var}(\sqrt T s_{ij})/T=\pi/T$. The second is the covariance between the target and the sample, $\rho/T$. For the identity target it is negligible, because $F$ depends on $S$ only through $\operatorname{tr}(S)/N$, an average of $N$ variances whose error is small relative to that of $S$ itself.
 - **Denominator.** It is dominated by the misspecification of the target, $\gamma=\Vert F-\Sigma\Vert^2$, which does not shrink with $T$.
-- **Result.** $\delta^\ast\approx(\pi-\rho)/(\gamma T)$. Ledoit and Wolf estimate $\pi$, $\rho$ and $\gamma$ consistently from the data; the formulas are in the docstring of `covariance.py` and transcribed loop by loop in `test_constant_correlation_target_matches_the_paper_formulas`.
+- **Result.** $\delta^\ast\approx(\pi-\rho)/(\gamma T)$. Ledoit and Wolf estimate $\pi$, $\rho$ and $\gamma$ consistently from the data; the formulas are in the docstring of `portfolio/covariance.py` and transcribed loop by loop in `test_constant_correlation_target_matches_the_paper_formulas`.
 
 Interpretation:
 
@@ -328,14 +329,14 @@ $k^\ast$ is a first-order statement about means. The Sharpe ratio also depends o
 | Mean-variance | `allocation.mean_variance(mu, cov, gamma, ...)` | closed form with the budget multiplier; active-set method when bounds bind |
 | Maximum Sharpe | `allocation.maximum_sharpe(mu, cov, ...)` | the same problem with $\mu$ in place of $\mathbf 1$; cash if no $\mu_i>0$ |
 | Bayes-Stein means | `allocation.bayes_stein_means(x, cov)` | returns `(means, phi)` |
-| Euler contributions | `allocation.risk_contributions`, `expected_shortfall_contributions` | exact sums |
-| Diversification ratio | `allocation.diversification_ratio` | |
+| Euler contributions | `risk.risk_contributions`, `expected_shortfall_contributions` | exact sums |
+| Diversification ratio | `risk.diversification_ratio` | |
 | Rebalancing calendar | `rebalance.rebalance_dates(index, frequency)` | last trading day of each complete period |
-| Walk-forward backtest | `rebalance.walk_forward_allocation(...)` | lag, drift, per-asset costs, volatility target and cap |
+| Walk-forward backtest | `rebalance.walk_forward(...)` | lag, drift, per-asset costs, volatility target and cap |
 | Break-even costs | `rebalance.break_even_multiplier` | |
-| Universe | `universes.load_multi_asset_excess_returns`, `synthetic_multi_asset` | FRED sources; synthetic for offline runs |
+| Universe | `data.multi_asset_returns`, `data.synthetic.multi_asset_returns` | FRED sources; synthetic for offline runs |
 
-Tests (`python -m pytest tests/backtest_engine -k "allocation or covariance or rebalance"`):
+Tests (`python -m pytest tests/backtest_engine/portfolio`):
 
 - `test_allocation.py`:
   - min-var closed form and KKT;

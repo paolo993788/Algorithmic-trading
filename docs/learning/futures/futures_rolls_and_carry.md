@@ -2,7 +2,7 @@
 
 <div align="justify">
 
-Learning note for [`backtest_engine.futures`](../../../scripts/backtest_engine/backtest_engine/futures.py) and [`backtest_engine.schwartz_smith`](../../../scripts/backtest_engine/backtest_engine/schwartz_smith.py). It explains why a spot price is not a tradable return, how rolls, continuous series and carry are defined, and how the code is validated against a model whose answers are known in closed form.
+Learning note for [`backtest_engine.futures`](../../../scripts/backtest_engine/backtest_engine/futures). It explains why a spot price is not a tradable return, how rolls, continuous series and carry are defined, and how the code is validated against a model whose answers are known in closed form.
 
 **Where this fits.** This is the first note of the systematic-trading track ([curriculum](../README.md)). Every later module (carry and trend strategies, portfolio construction, risk, execution) needs returns that a real position could have earned, and in commodities that means futures.
 
@@ -196,7 +196,7 @@ Short-term shocks $\chi$ die out before distant delivery dates, so near contract
 ## 5. Assumptions
 
 - **Settlement prices are tradable.** A fund can buy and sell at the daily settlement plus a cost. In reality, trading at settlement uses TAS (trade at settlement) orders or incurs slippage.
-- **The expiry calendar is known in advance and correct.** The holiday calendar approximates the exchange: NYSE rules, with unscheduled closures passed explicitly. On real data, misalignment is detected with `roll_alignment_report`.
+- **The expiry calendar is known in advance and correct.** The holiday calendar approximates the exchange: NYSE rules, with unscheduled closures passed explicitly. On real data, misalignment is detected with `roll_alignment`.
 - **Liquidity is sufficient at the chosen nearby** and roll date. Liquidity migrates from the front to the second contract in the days before expiry; rolling too late (April 2020) or into a thin back month is costly.
 - **Costs are linear in contracts traded.** There is no market impact; the market-impact model comes later in the roadmap.
 - **Collateral** earns the risk-free rate, which is omitted from excess returns.
@@ -211,20 +211,20 @@ Short-term shocks $\chi$ die out before distant delivery dates, so near contract
 | Concept | Function | Notes |
 | :--- | :--- | :--- |
 | Contract specifications | `SPECS`, `ContractSpec` | Multiplier, tick and tick value, expiry rule (CME Group specifications) |
-| Exchange holidays, Good Friday | `us_exchange_holidays`, `easter_sunday`, `trading_days` | NYSE rules; `extra` for unscheduled closures |
-| Last trade date | `last_trade_date`, `expiry_calendar` | NumPy business-day arithmetic (`np.busday_offset`) |
-| k-th nearby (EIA convention) | `nearby_contracts` | A contract stays nearby up to and including its last trade date |
-| Roll schedule | `roll_dates`, `roll_schedule` | Uses only the calendar, so it cannot look ahead |
-| Nearby panel to contract panel | `nearby_to_contract_panel` | Needed for EIA "Contract 1..4" data |
-| Returns, gaps, ratios | `held_contract_returns` | NaN return when the base price is not positive |
-| Continuous series | `continuous_price(method, anchor)` | `none`, `difference` or `ratio`; `end` or `start` anchor |
-| Roll-yield decomposition | `return_decomposition` | Exact identity |
-| Carry | `carry(near, far)` | Annualised log slope by delivery month |
-| Positions and P&L | `contract_positions`, `futures_pnl` | Integer contracts, daily mark to market, 2 trades per contract rolled |
-| Sizing and margin | `contracts_for_risk`, `margin_utilisation` | Margin per contract is an input (exchanges change it) |
-| Data validation | `validate_contract_panel`, `roll_alignment_report` | Structural checks; pooled t-statistic for calendar alignment |
-| Data | `load_eia_nearby`, `load_contract_csv`, `parse_eia_v2` | Key from `EIA_API_KEY`; data cached, never committed |
-| Validation model | `SchwartzSmith`, `contract_panel` | Closed-form futures, premia, volatility; exact simulation |
+| Exchange holidays, Good Friday | `contracts`: `us_exchange_holidays`, `easter_sunday`, `trading_days` | NYSE rules; `extra` for unscheduled closures |
+| Last trade date | `contracts`: `last_trade_date`, `expiry_calendar` | NumPy business-day arithmetic (`np.busday_offset`) |
+| k-th nearby (EIA convention) | `rolls`: `nearby_contracts` | A contract stays nearby up to and including its last trade date |
+| Roll schedule | `rolls`: `roll_dates`, `roll_schedule` | Uses only the calendar, so it cannot look ahead |
+| Nearby panel to contract panel | `panels`: `from_nearby` | Needed for EIA "Contract 1..4" data |
+| Returns, gaps, ratios | `returns`: `held_contract_returns` | NaN return when the base price is not positive |
+| Continuous series | `returns`: `continuous_price(method, anchor)` | `none`, `difference` or `ratio`; `end` or `start` anchor |
+| Roll-yield decomposition | `returns`: `return_decomposition` | Exact identity |
+| Carry | `returns`: `carry(near, far)` | Annualised log slope by delivery month |
+| Positions and P&L | `positions`: `contract_positions`, `profit_and_loss` | Integer contracts, daily mark to market, 2 trades per contract rolled |
+| Sizing and margin | `positions`: `contracts_for_risk`, `margin_utilisation` | Margin per contract is an input (exchanges change it) |
+| Data validation | `panels`: `validate`, `roll_alignment` | Structural checks; pooled t-statistic for calendar alignment |
+| Data | `panels`: `read_csv`; `data.eia`: `nearby_prices`, `parse_json` | Key from `EIA_API_KEY`; data cached, never committed |
+| Validation model | `schwartz_smith`: `SchwartzSmith`, `contract_panel` | Closed-form futures, premia, volatility; exact simulation |
 
 **The timing convention,** stated once and used everywhere:
 
@@ -283,8 +283,8 @@ Report both.
 3. **Ratio adjustment through non-positive prices.** Undefined: the code raises.
 4. **Difference-adjusted series used for returns.** They can be negative and do not preserve percentage changes.
 5. **Rolling on the last trade date** of physically delivered contracts. This exposes the position to delivery squeezes; `days_before` exists for a reason.
-6. **A wrong holiday calendar or expiry rule.** Rolls land on the wrong day and positions are held into expiry. Detect it with `roll_alignment_report` and published expiry dates.
-7. **Missing prices for the held contract.** P&L cannot be computed; the code refuses (`futures_pnl` raises) rather than silently assuming zero.
+6. **A wrong holiday calendar or expiry rule.** Rolls land on the wrong day and positions are held into expiry. Detect it with `roll_alignment` and published expiry dates.
+7. **Missing prices for the held contract.** P&L cannot be computed; the code refuses (`profit_and_loss` raises) rather than silently assuming zero.
 8. **Roll costs forgotten.** Each roll is two trades, or one calendar spread; at monthly rolls these add up.
 9. **Sizing with fractional contracts** in small accounts. Rounding error can be a large share of the intended exposure (`contracts_for_risk`).
 10. **Survivorship and data vintage.** Contract lists and settlement corrections must come from the same point-in-time source.
